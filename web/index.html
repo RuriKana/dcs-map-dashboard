@@ -5,7 +5,9 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>DCS 服务器地图</title>
   <link rel="stylesheet" href="/map.css">
+  <script src="/i18n.js" defer></script>
   <script src="/map.js" defer></script>
+  <script src="/chat.js" defer></script>
 </head>
 <body>
   <header class="command-bar">
@@ -19,6 +21,7 @@
     </div>
     <nav class="map-toolbar" aria-label="地图工具">
       <button type="button" data-menu="players" aria-expanded="false" aria-controls="players-menu">玩家</button>
+      <button type="button" id="chat-toggle" aria-expanded="false" aria-controls="chat-panel">聊天<span id="chat-unread" hidden></span></button>
       <button type="button" data-menu="layers" aria-expanded="false" aria-controls="layers-menu">地图图层</button>
       <button type="button" data-menu="objects" aria-expanded="false" aria-controls="objects-menu">地图对象</button>
       <select id="basemap" aria-label="地形选择">
@@ -32,6 +35,7 @@
       </span>
       <button type="button" id="fit" aria-pressed="false">全图</button>
       <button type="button" data-menu="factions" aria-expanded="false" aria-controls="factions-menu">阵营</button>
+      <select id="language-switch" aria-label="界面语言"><option value="zh">中文</option><option value="en">English</option></select>
     </nav>
     <div class="mission">
       <span class="mission-title"><small>当前任务</small><strong id="mission">正在读取任务</strong></span>
@@ -77,8 +81,35 @@
       <label class="faction"><i class="dot red" aria-hidden="true"></i>红方<input type="checkbox" data-faction="1" checked></label>
       <label class="faction"><i class="dot neutral" aria-hidden="true"></i>中立<input type="checkbox" data-faction="0" checked></label>
     </section>
+    <section id="chat-panel" class="chat-panel" aria-labelledby="chat-heading" hidden>
+      <div class="panel-heading"><h2 id="chat-heading">服务器聊天</h2><button id="chat-close" type="button" aria-label="关闭聊天">×</button></div>
+      <p id="chat-members"></p>
+      <p id="chat-state">正在连接聊天…</p>
+      <ol id="chat-list" aria-label="聊天记录"></ol>
+      <p class="empty" id="chat-empty">暂无聊天记录，从加载新版 Hook 后开始记录</p>
+      <label class="chat-scroll"><input id="chat-autoscroll" type="checkbox" checked>自动滚动</label>
+      <form id="chat-form">
+        <div class="chat-targets">
+          <select id="chat-channel" aria-label="发送频道">
+            <option value="public">公开</option>
+            <option value="coalition" disabled>阵营</option>
+            <option value="private" disabled>私聊</option>
+          </select>
+          <select id="chat-target" aria-label="接收阵营或玩家" hidden></select>
+        </div>
+        <p id="chat-target-hint" hidden></p>
+        <div class="chat-compose">
+        <label class="sr-only" for="chat-input">聊天消息</label>
+        <input id="chat-input" type="text" placeholder="发送给所有人（最多 200 字）" autocomplete="off">
+        <button id="chat-send" type="submit" disabled>发送</button>
+        </div>
+      </form>
+      <p class="chat-hint">任何访客都可发送，记录对所有访客可见 · [网页消息] · 每 3 秒一条</p>
+      <p id="chat-notice" role="status" aria-live="polite"></p>
+    </section>
     <div id="selection" hidden></div>
     <div id="attribution">
+      <span id="app-version">V.1.1.0</span>
       <a id="street-credit" href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a>
       <a id="topo-credit" href="https://opentopomap.org">OpenTopoMap</a>
       <a href="https://www.naturalearthdata.com">Natural Earth</a>

@@ -26,3 +26,5 @@ backups/
 *.backup
 AGENTS.md
 Thumbs.db
+
+DCSMapChat*

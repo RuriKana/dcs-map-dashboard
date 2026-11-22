@@ -3,7 +3,7 @@ from http.client import HTTPConnection, HTTPException
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from zipfile import ZipFile
-from urllib.parse import unquote
+from urllib.parse import unquote, urlsplit
 import argparse
 import json
 import math
@@ -20,6 +20,9 @@ import socket
 import ipaddress
 
 PROJECT = Path(__file__).resolve().parent
+# The official embeddable Python isolates sys.path from the script directory.
+sys.path.insert(0, str(PROJECT))
+from chat import ChatBridge, ChatError
 PROFILE = Path.home() / "Saved Games" / "DCS.dcs_serverrelease"
 WEB = PROJECT / "web"
 DEFAULT_WEB_PORT = 9088
@@ -593,9 +596,13 @@ class DualStackHTTPServer(ThreadingHTTPServer):
 
 def create_server(port):
     if socket.has_dualstack_ipv6():
-        return DualStackHTTPServer(("::", port), Handler)
-    print("当前系统不支持 IPv6 双栈，地图仅监听 IPv4。", flush=True)
-    return ThreadingHTTPServer(("0.0.0.0", port), Handler)
+        server = DualStackHTTPServer(("::", port), Handler)
+    else:
+        print("当前系统不支持 IPv6 双栈，地图仅监听 IPv4。", flush=True)
+        server = ThreadingHTTPServer(("0.0.0.0", port), Handler)
+    server.chat_bridge = ChatBridge(PROFILE, lambda: dcs_process_running(PROFILE))
+    server.chat_token = secrets.token_urlsafe(32)
+    return server
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -605,7 +612,51 @@ class Handler(BaseHTTPRequestHandler):
         return (str(peer) == "127.0.0.1"
                 and self.headers.get("Host") == f"127.0.0.1:{self.server.server_port}")
 
+    def respond_json(self, status, data):
+        body = json.dumps(data, ensure_ascii=False).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def chat_post(self):
+        try:
+            origin = self.headers.get("Origin")
+            if (origin and (urlsplit(origin).scheme not in ("http", "https")
+                            or urlsplit(origin).netloc != self.headers.get("Host"))):
+                raise ChatError(403, "请从地图网页发送消息")
+            if not secrets.compare_digest(self.headers.get("X-DCSMap-Chat", ""), self.server.chat_token):
+                raise ChatError(403, "页面已更新，请刷新后发送")
+            if self.headers.get("Content-Type", "").split(";")[0].strip() != "application/json":
+                raise ChatError(415, "仅支持 JSON 消息")
+            length = self.headers.get("Content-Length", "")
+            if self.headers.get("Transfer-Encoding") or not length.isdigit() or not 1 <= int(length) <= 2048:
+                raise ChatError(400, "消息长度无效")
+            self.connection.settimeout(3)
+            body = self.rfile.read(int(length))
+            if len(body) != int(length):
+                raise ChatError(400, "消息未完整接收")
+            data = json.loads(body)
+            if not isinstance(data, dict):
+                raise ChatError(400, "消息格式无效")
+            peer = ipaddress.ip_address(self.client_address[0])
+            peer = getattr(peer, "ipv4_mapped", None) or peer
+            self.respond_json(202, self.server.chat_bridge.send(data.get("message"), str(peer),
+                              data.get("channel", "public"), data.get("target"), data.get("recipientKey", "")))
+        except ChatError as error:
+            self.respond_json(error.status, {"error": error.message})
+        except (ValueError, UnicodeError, TimeoutError):
+            self.respond_json(400, {"error": "消息格式无效或接收超时"})
+        except OSError:
+            self.respond_json(503, {"error": "聊天文件暂不可写，请检查服务器日志目录"})
+
     def do_POST(self):
+        if self.path == "/api/chat":
+            self.chat_post()
+            return
         expected = f"127.0.0.1:{self.server.server_port}"
         if (not self.local_control_allowed()
                 or self.headers.get("Origin") not in (None, f"http://{expected}")
@@ -625,6 +676,9 @@ class Handler(BaseHTTPRequestHandler):
         threading.Thread(target=self.server.shutdown, daemon=True).start()
 
     def do_GET(self):
+        if self.path == "/api/chat":
+            self.respond_json(200, {**self.server.chat_bridge.snapshot(), "token": self.server.chat_token})
+            return
         if self.path == "/api/control" and not self.local_control_allowed():
             self.send_error(403)
             return
@@ -639,6 +693,8 @@ class Handler(BaseHTTPRequestHandler):
         else:
             resource = {"/": ("index.html", "text/html"), "/map.css": ("map.css", "text/css"),
                         "/map.js": ("map.js", "text/javascript"),
+                        "/chat.js": ("chat.js", "text/javascript"),
+                        "/i18n.js": ("i18n.js", "text/javascript"),
                         "/land.geojson": ("land.geojson", "application/geo+json")}.get(self.path)
             if icon := MAP_ICON.fullmatch(self.path):
                 resource = ("icons/" + icon[1], "image/png")

@@ -318,6 +318,7 @@
       "private history"
     ],
     "handoff_manual": "Rewritten as a generic deployment and maintenance guide",
-    "note": "Privacy review does not change third-party ownership or resolve historical source-record gaps."
+    "note": "Privacy review does not change third-party ownership or resolve historical source-record gaps.",
+    "release_version": "V.1.1.0"
   }
 }

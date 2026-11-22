@@ -24,3 +24,45 @@ The HTTP viewer has no authentication. Reachable clients can read both coalition
 - Use a clean directory and an explicit allowlist; do not upload whole deployments or old private Git history.
 - Scan source and ZIP contents for usernames, absolute paths, real IPs, mission/player names, tokens and keys; inspect screenshots and image metadata.
 - Preserve third-party licenses, record the package SHA-256 and compare ZIP entries with release files byte for byte.
+
+
+## 服务器聊天
+
+顶部「聊天」展开地图左侧垂直居中的聊天面板，显示最近 200 条，含时间、玩家名、频道及可用的接收方信息；支持自动滚动和未读提示。公开、阵营和私聊均可被所有网页查看者看到，按「公开」「阵营 · 红方/蓝方」「私聊 · 收件人」标注；无法识别的频道或阵营明确显示未知。记录从新版 Hook 加载后开始，重启 DCS 清空本轮记录，不追溯旧聊天。
+
+任何能访问地图的访客均可选择发送公开、阵营或私聊消息，无需登录。游戏中统一标注 `[网页消息]`。公开发送给所有人；阵营选择红方或蓝方，仅投递给该阵营当前在线玩家；私聊选择在线收件人。单条 1～200 字，不允许换行和控制字符；同一来源 IP 每 3 秒一条，服务全局每秒最多接受一条，待发队列最多 20 条。提交后等待 Hook 确认；「已交给 DCS 发送」表示 DCS 发消息接口已接受，不是每个玩家的送达回执。15 秒未处理的消息过期，不自动重发。服务器、Hook 未就绪时禁止发送，旧 Hook 须更新并重启 DCS。
+
+聊天快照和短期待发文本位于所选实例 Logs 的 DCSMapChat.* 与 DCSMapChatSend.*，不得随源码或运行包公开上传。发送正文只作为文本解析，不执行为 Lua；同源校验与独立聊天令牌阻止其他网页跨站发送，任何地图访客仍可正常发送。关闭服务接口权限不变。
+
+
+## Server chat
+
+The 聊天 (Chat) toolbar button opens the chat panel vertically centered on the left side of the map with the latest 200 messages, local times, names, channel badges and available recipient details. Public, coalition and private messages are visible to every map viewer, marked as public, coalition with sender side, or private with recipient. Unavailable channel/side information is explicitly unknown. Recording starts when the updated Hook loads; DCS restarts clear the current session, without importing old chat.
+
+Every visitor may send public, coalition or private messages without signing in, keeping the `[网页消息]` prefix. Public messages go to everyone; coalition messages are individually delivered only to currently connected red or blue players; private messages go to the selected online recipient. Each message is 1–200 characters, without line breaks/control characters. Limits: one message per source IP every three seconds, one globally per second, and 20 pending requests. The UI waits for Hook confirmation. Accepted by DCS means the send API accepted the message, not a delivery receipt from every player. Unprocessed requests expire after 15 seconds and are not automatically resent. Sending is disabled while the server/Hook is unavailable. Update the installed Hook and restart DCS to enable chat.
+
+Chat snapshots and temporary outbox files are stored as DCSMapChat.* and DCSMapChatSend.* in the selected profile's Logs. Never publish them. Messages are parsed strictly as text, never evaluated as Lua. Same-origin checks and a separate chat token prevent cross-site submissions while allowing every viewer to send. Shutdown permissions are unchanged.
+
+
+聊天发送更新：Windows 待发文件固定使用 LF，新 Hook 同时兼容 LF/CRLF，格式错误不再误报过期。公开消息可兼容旧聊天 Hook；阵营和私聊需重启 DCS 加载 chat-v2。私聊使用当前连接标识，收件人离线、重连或 ID 被复用时拒绝旧请求；阵营无人在线时明确提示，不会转为公开广播。阵营消息逐个投递给当前在线成员，不包含稍后加入的玩家。
+
+
+Chat sending update: outbox files are written with explicit LF bytes on Windows. The new Hook accepts LF and CRLF and reports malformed data separately from expired requests. Public sending remains compatible with chat-v1; restart DCS to load chat-v2 for coalition/private sending. Private requests validate the current connection key so disconnected/reused player IDs cannot receive old requests. Empty coalition recipient lists fail explicitly, without falling back to a public broadcast; later joins do not receive earlier messages.
+
+
+## 网页语言与聊天阵营识别
+
+顶部「阵营」后提供「中文 / English」开关。切换即时更新工具栏、菜单、状态、详情、聊天控件及提示；浏览器在本地保存语言选择（dcsmap.language），不同查看者互不影响。切换保留地图视角、图层筛选、聊天草稿和所选收件人。玩家名、服务器名、任务名、对象名和聊天正文保留原文；游戏里的 [网页消息] 前缀也保持不变。浏览器禁止本地存储时仍可切换，只是不保留到下次打开。
+
+聊天面板分别显示红方、蓝方及观战/未分配人数，阵营下拉显示可投递人数。没有成员的阵营不允许提交，不会自动改为公开。在线不等于已加入某个阵营；观战/未分配不计入红蓝阵营。Hook 优先通过 net.get_slot 核对即时阵营，再兼容直接 side 属性和数字/文字阵营值；已占用的数字机位可通过 DCS 单位阵营补充核对。不根据聊天文字或历史所属阵营推断当前阵营。新版加载标记为 chat-v3；这部分识别更新须重启 DCS，语言切换只需刷新网页。
+
+维护入口：web/i18n.js 保存英文词典、静态文案绑定及语言变化通知；map.js 与 chat.js 在语言变化时重新显示当前数据，不重新加载任务或重发消息。新增界面文案需同时更新词典，避免对玩家或任务内容执行全局替换。
+
+
+## Interface language and chat coalition detection
+
+The 中文 / English selector follows Coalition in the toolbar. It immediately updates controls, menus, status, details and chat feedback. Each browser stores its own choice under dcsmap.language. Switching preserves the map view, filters, chat draft and selected recipient. Player/server/mission/object names and chat text remain unchanged, including the [网页消息] prefix sent to DCS. Switching still works when local storage is blocked, without persistence to the next visit.
+
+Chat displays Red, Blue and spectator/unassigned counts; coalition options show current recipient counts. Empty coalitions cannot be submitted and never fall back to a public broadcast. Being online does not imply membership of Red or Blue. The Hook prefers net.get_slot, falls back to direct side attributes and numeric/named values, and can resolve an occupied numeric unit slot through DCS coalition properties. It never infers membership from chat text or historical allegiance. Restart DCS to load the chat-v3 detection update; interface language changes only need a browser refresh after installation.
+
+Maintenance: web/i18n.js owns the English dictionary, static bindings and language-change notifications. map.js and chat.js redisplay cached state without reloading the mission or resending messages. Add translations for new UI text; never perform global replacements on user or mission data.

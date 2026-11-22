@@ -1,4 +1,5 @@
 "use strict";
+const t = (...args) => window.DCSi18n.t(...args);
 const $ = id => document.getElementById(id);
 const svg = $("map");
 const ns = "http://www.w3.org/2000/svg";
@@ -15,7 +16,7 @@ const names = {
 const factionColors = ["neutral", "red", "blue"];
 const factionNames = ["中立", "红方", "蓝方"];
 const factionId = n => n === 2 || n === 1 ? n : 0;
-const side = n => factionNames[factionId(n)];
+const side = n => t(factionNames[factionId(n)]);
 const filters={...Object.fromEntries(Object.keys(names).map(k=>[k,true])),static:false};
 const visibleFactions = new Set([0, 1, 2]);
 const layerRows = new Map();
@@ -23,8 +24,8 @@ const view = {x:0,z:0,mpp:1000,w:1000,h:650};
 let records = [], selection = "", current = "", drag = null, moved = false;
 let fitted = false, fullMapView = null, airportFactions = new Map();
 let objectFilter = "all";
-const fmt = new Intl.NumberFormat("zh-HK", {maximumFractionDigits:1});
-const updateTimeFormatter = new Intl.DateTimeFormat("zh-HK", {
+let fmt = new Intl.NumberFormat(window.DCSi18n.locale, {maximumFractionDigits:1});
+let updateTimeFormatter = new Intl.DateTimeFormat(window.DCSi18n.locale, {
   hour: "2-digit",
   minute: "2-digit",
   second: "2-digit",
@@ -274,7 +275,7 @@ function showLayers() {
         filters[key] = input.checked;
         refreshView();
       });
-      row.append(rowIcon({layer: key}, false), node("span", null, label), count, input);
+      row.append(rowIcon({layer: key}, false), node("span", null, t(label)), count, input);
       layerRows.set(key, {input, count});
       container.append(row);
     }
@@ -283,31 +284,35 @@ function showLayers() {
     count.textContent = countByLayer[key] || 0;
   }
 }
+function displayType(r) {
+  const builtIn = ["机场", "直升机坪", "舰载起降点", "地图标记", "任务区域", "任务机位", "在途武器", "静态对象"];
+  return builtIn.includes(r.type) ? t(r.type) : r.type;
+}
 function detail(r) {
-  if(r.layer==="parking") return "DCS 停机位 "+r.name;
-  if(r.layer==="airport"&&r.planned) return (r.ownershipKnown?"任务初始阵营 · "+side(r.side):"阵营未知")+" · "+r.type;
-  if(r.layer==="aircraft"&&!r.planned) return side(r.side)+" · "+r.type+" · "+(r.air?"在空中":"在地面")+" · "+fmt.format(r.alt)+" m";
-  const type = r.flightDeck && r.type !== flightDeckType ? r.type + " · " + flightDeckType : r.type;
-  if(r.planned) return side(r.side)+" · "+type+" · 任务开局位置";
+  if(r.layer==="parking") return t("DCS 停机位 ")+r.name;
+  if(r.layer==="airport"&&r.planned) return (r.ownershipKnown?t("任务初始阵营 · ")+side(r.side):t("阵营未知"))+" · "+displayType(r);
+  if(r.layer==="aircraft"&&!r.planned) return side(r.side)+" · "+displayType(r)+" · "+(r.air?t("在空中"):t("在地面"))+" · "+fmt.format(r.alt)+" m";
+  const type = r.flightDeck && r.type !== flightDeckType ? displayType(r) + " · " + t(flightDeckType) : displayType(r);
+  if(r.planned) return side(r.side)+" · "+type+t(" · 任务开局位置");
   return side(r.side)+" · "+type;
 }
 function selectedUnitName(record) {
-  return record.kind === "P" && record.type ? record.name + "（" + record.type + "）" : record.name;
+  return record.kind === "P" && record.type ? t("{name}（{type}）", {name:record.name,type:record.type}) : record.name;
 }
 function showSelection() {
   const pane=$("selection"), r=records.find(r=>r.id===selection && recordVisible(r));
   pane.hidden=!r; pane.replaceChildren();
   if (!r) return;
-  const close=node("button","close","×"); close.setAttribute("aria-label","关闭详情");
+  const close=node("button","close","×"); close.setAttribute("aria-label",t("关闭详情"));
   close.onclick=()=>{selection=""; draw();};
-  const position = r.mgrs || "MGRS 暂无";
+  const position = r.mgrs || t("MGRS 暂无");
   const showSpeed = ["aircraft", "vehicle", "ship", "weapon"].includes(r.layer);
   const knots = Number.isFinite(r.speed) ? Math.round(r.speed * 3600 / 1852) : null;
-  const speed = knots === null ? "速度 —" : fmt.format(knots) + " 节";
+  const speed = knots === null ? t("速度 —") : fmt.format(knots) + t(" 节");
   pane.append(close, node("strong", null, selectedUnitName(r)), node("p", null, detail(r)),
     node("p", null, position + (showSpeed ? " · " + speed : "")));
   if(r.layer==="airport"||r.flightDeck){
-    const focus=node("button","airport-focus",r.flightDeck?"放大舰船":"放大机场");
+    const focus=node("button","airport-focus",r.flightDeck?t("放大舰船"):t("放大机场"));
     focus.onclick=()=>focusRecord(r, 7);
     pane.append(focus);
   }
@@ -318,9 +323,9 @@ function listing() {
     record.layer !== "parking" && factionVisible(record) &&
     (objectFilter === "all" ? (search || filters[layerOf(record)]) : objectCategory(record) === objectFilter) &&
     (record.name + " " + detail(record)).toLowerCase().includes(search));
-  $("resultCount").textContent=matches.length+" 项";
+  $("resultCount").textContent=matches.length+t(" 项");
   const container=$("objects"); container.replaceChildren();
-  if (!matches.length) {container.append(node("div","empty","没有匹配的地图对象")); return;}
+  if (!matches.length) {container.append(node("div","empty",t("没有匹配的地图对象"))); return;}
   for (const r of matches.slice(0,180)) {
     const button=node("button","item"), text=node("span");
     text.append(node("strong",null,r.name),node("small",null,detail(r)));
@@ -334,7 +339,7 @@ function listing() {
     };
     container.append(button);
   }
-  if(matches.length>180) container.append(node("div","empty","还有 "+(matches.length-180)+" 项，可用搜索定位。"));
+  if(matches.length>180) container.append(node("div","empty",t("还有 ")+(matches.length-180)+t(" 项，可用搜索定位。")));
 }
 function fitOverview() {
   const active = records.filter(r=>recordVisible(r)&&r.layer!=="parking"&&r.layer!=="weapon");
@@ -424,7 +429,7 @@ function draw() {
     m.addEventListener("keydown",ev=>{if(ev.key==="Enter"||ev.key===" "){ev.preventDefault();moved=false;select();}});
     svg.append(m);
   }
-  if(!records.length)svg.append(drawNode("text",{x:view.w/2,y:view.h/2,fill:"#a3bace","text-anchor":"middle","font-size":16},"等待地图数据"));
+  if(!records.length)svg.append(drawNode("text",{x:view.w/2,y:view.h/2,fill:"#a3bace","text-anchor":"middle","font-size":16},t("等待地图数据")));
   showSelection();
 }
 function zoom(factor, x=view.w/2, y=view.h/2){
@@ -485,15 +490,15 @@ function renderPlayers(roster) {
   list.replaceChildren();
   if (!Array.isArray(roster)) {
     $("player-count").textContent = "";
-    empty.textContent = "等待服务器玩家数据";
+    empty.textContent = t("等待服务器玩家数据");
     empty.hidden = false;
     return;
   }
-  $("player-count").textContent = roster.length + " 人";
-  empty.textContent = "当前没有在线玩家";
+  $("player-count").textContent = roster.length + t(" 人");
+  empty.textContent = t("当前没有在线玩家");
   empty.hidden = roster.length > 0;
-  for (const player of [...roster].sort((a, b) => a.name.localeCompare(b.name, "zh-Hans"))) {
-    const label = player.unit ? player.name + "（" + player.unit + "）" : player.name;
+  for (const player of [...roster].sort((a, b) => a.name.localeCompare(b.name, window.DCSi18n.locale))) {
+    const label = player.unit ? t("{name}（{type}）", {name:player.name,type:player.unit}) : player.name;
     const row = node("li");
     const target = records.find(record => record.kind === "P" && record.name === player.name)
       || (player.unitId && records.find(record =>
@@ -501,7 +506,7 @@ function renderPlayers(roster) {
     if (target) {
       const button = node("button", "player-focus", label);
       button.type = "button";
-      button.title = "定位 " + player.name;
+      button.title = t("定位 ") + player.name;
       button.onclick = () => {
         filters[layerOf(target)] = true;
         const faction = factionId(target.side);
@@ -549,18 +554,17 @@ function mapRecords(data, airbaseFactions) {
   ];
 }
 
-let refreshIntervalMs = 1000;
-async function poll(){
-  try{
-    const res=await fetch("/api/map",{cache:"no-store"});if(!res.ok)throw new Error("HTTP "+res.status);
-    const d=await res.json(), stale=d.timestamp&&!d.live, name=d.mission+"|"+d.terrain;
+let lastDashboard = null, mapUnavailable = false;
+function renderDashboard(d) {
+    lastDashboard = d;
+    const stale=d.timestamp&&!d.live, name=d.mission+"|"+d.terrain;
     if (Number.isInteger(d.refreshInterval) && d.refreshInterval >= 1 && d.refreshInterval <= 300) {
       refreshIntervalMs = d.refreshInterval * 1000;
     }
-    $("server-name").textContent=d.serverName || "DCS 服务器";
+    $("server-name").textContent=d.serverName || t("DCS 服务器");
     $("server-name").title=$("server-name").textContent;
-    $("mission").textContent=d.mission;
-    $("mission").title=d.mission;
+    $("mission").textContent=d.mission === "未找到任务" ? t(d.mission) : d.mission;
+    $("mission").title=$("mission").textContent;
     const paused = Boolean(d.paused), stopped = d.serverRunning === false;
     const active = d.live && !paused && !stopped;
     $("status").classList.toggle("live",active);
@@ -568,25 +572,45 @@ async function poll(){
     $("status").classList.toggle("paused",paused);
     $("connection-dot").classList.toggle("paused",paused);
     $("status").classList.toggle("offline",stopped);
-    $("status").textContent=stopped?"服务器未开启":paused?"服务器已暂停":d.loading?"任务加载中":d.live?"实时连接":d.missionStopped?"任务预览":stale?"遥测离线":"任务预览";
+    $("status").textContent=stopped?t("服务器未开启"):paused?t("服务器已暂停"):d.loading?t("任务加载中"):d.live?t("实时连接"):d.missionStopped?t("任务预览"):stale?t("遥测离线"):t("任务预览");
     $("updated").hidden=false;
-    $("updated").textContent = stopped ? "网页服务运行中 · 等待服务器启动" : d.timestamp ? "更新于 " + updateTimeFormatter.format(d.timestamp * 1000) : "等待服务器数据";
+    $("updated").textContent = stopped ? t("网页服务运行中 · 等待服务器启动") : d.timestamp ? t("更新于 ") + updateTimeFormatter.format(d.timestamp * 1000) : t("等待服务器数据");
     geographic=d.geographic;runways=d.runways;aprons=d.aprons;
-    $("description").textContent=d.warning||(d.live?
-      d.players.length+" 架在座玩家机 · "+d.units.length+" 个其他地图对象 · "+d.airbases.length+" 个起降点"+
-      (d.airbasesFromMission?" · 机场采用任务初始数据":"")+
-      (d.unitsUnavailable||!d.expanded?" · 部分遥测待上线":"")
-      : "任务开局预览 · "+d.airbases.length+" 个起降点 · 仅显示开局激活的单位");
+    $("description").textContent=window.DCSi18n.apiText(d.warning)||(d.live?
+      d.players.length+t(" 架在座玩家机 · ")+d.units.length+t(" 个其他地图对象 · ")+d.airbases.length+t(" 个起降点")+
+      (d.airbasesFromMission?t(" · 机场采用任务初始数据"):"")+
+      (d.unitsUnavailable||!d.expanded?t(" · 部分遥测待上线"):"")
+      : t("任务开局预览 · ")+d.airbases.length+t(" 个起降点 · 仅显示开局激活的单位"));
     airportFactions = new Map(d.airbases.map(airport => [airport.id, airport.side]));
     records = mapRecords(d, airportFactions);
     renderPlayers(d.playerRoster);
     if(!fitted||current!==name){current=name;selection="";setFullMap(null);fitted=fitOverview();}
     refreshView();
+}
+
+let refreshIntervalMs = 1000;
+async function poll(){
+  try{
+    const res=await fetch("/api/map",{cache:"no-store"});if(!res.ok)throw new Error("HTTP "+res.status);
+    renderDashboard(await res.json());
+    mapUnavailable = false;
   }catch{
-    renderPlayers(null);
-    $("status").classList.remove("live", "paused", "offline");$("connection-dot").classList.remove("live", "paused");
-    $("status").textContent="网页服务不可用";
-    $("description").textContent="正在等待本机地图服务。";
+    mapUnavailable = true;
+    renderUnavailable();
   }finally{setTimeout(poll,refreshIntervalMs);}
 }
+function renderUnavailable(){
+    renderPlayers(null);
+    $("status").classList.remove("live", "paused", "offline");$("connection-dot").classList.remove("live", "paused");
+    $("status").textContent=t("网页服务不可用");
+    $("description").textContent=t("正在等待本机地图服务。");
+}
+window.DCSi18n.onChange(() => {
+  fmt = new Intl.NumberFormat(window.DCSi18n.locale, {maximumFractionDigits:1});
+  updateTimeFormatter = new Intl.DateTimeFormat(window.DCSi18n.locale, {hour:"2-digit",minute:"2-digit",second:"2-digit",hourCycle:"h23"});
+  layerRows.clear(); $("layers").replaceChildren();
+  if (lastDashboard) renderDashboard(lastDashboard);
+  if (mapUnavailable) renderUnavailable();
+  placeMenu();
+});
 poll();

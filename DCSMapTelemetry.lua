@@ -1,4 +1,4 @@
--- DCSMapTelemetry.lua - 服务端地图的只读采集器
+-- DCSMapTelemetry.lua - 服务端地图采集器及网页聊天桥接
 -- 默认每 1 秒采集玩家、机场和武器，并刷新 AI 单位，输出到 Saved Games 本实例的 Logs 目录。
 -- 双击「打开地图.cmd」时，网页服务会读取下方的 WEB_PORT。修改端口时只改数字。
 -- WEB_PORT = 9088
@@ -406,12 +406,201 @@ local function sample()
     if not written then report(now, why) end
 end
 
+-- Chat text bridge: no evaluation of queued text.
+local chatSession = tostring(os.time()) .. "_" .. tostring({}):gsub("[^%w]", "")
+local chatRows, chatResults, chatSequence, chatCounter = {}, {}, 0, 0
+local chatNextAt, chatSending = 0, false
+local chatPeerKeys, chatPeerCounter = {}, 0
+local function chatSide(value)
+    local number = tonumber(value)
+    if number == 0 or number == 1 or number == 2 then return number end
+    if type(value) == "string" then
+        local name = value:lower()
+        if name == "red" then return 1 elseif name == "blue" then return 2
+        elseif name == "spectator" or name == "spectators" or name == "neutral" then return 0 end
+    end
+end
+local function chatPlayerSide(id, info)
+    -- get_slot is authoritative when available; never infer coalition from chat text.
+    local side, slot
+    if type(net.get_slot) == "function" then
+        local ok, value, currentSlot = pcall(net.get_slot, id)
+        if ok then side, slot = chatSide(value), currentSlot end
+    end
+    if side == nil then
+        local ok, value = pcall(net.get_player_info, id, "side")
+        if ok then side = chatSide(value) end
+        side = side or chatSide(info.side) or chatSide(info.coalition)
+    end
+    slot = slot or info.slot
+    -- A numeric occupied slot can resolve a missing/stale side field through DCS.
+    local unitId = tostring(slot or ""):match("^(%d+)_%d+$") or tostring(slot or ""):match("^%d+$")
+    if (side == nil or side == 0) and unitId and tonumber(unitId) > 0
+            and type(DCS.getUnitProperty) == "function" and DCS.UNIT_COALITION then
+        local ok, value = pcall(DCS.getUnitProperty, tonumber(unitId), DCS.UNIT_COALITION)
+        local resolved = ok and chatSide(value)
+        if resolved == 1 or resolved == 2 then side = resolved end
+    end
+    return side or 0
+end
+local function chatPlayers()
+    local players, active = {}, {}
+    local ok, ids = pcall(net.get_player_list)
+    if not ok or type(ids) ~= "table" then return players end
+    local host = serverPlayerId()
+    for _, rawId in pairs(ids) do
+        local id = tonumber(rawId)
+        local got, info = pcall(net.get_player_info, rawId)
+        if id and id ~= host and got and type(info) == "table" and type(info.name) == "string" then
+            local identity = info.name .. ":" .. tostring(info.ucid or "")
+            local peer = chatPeerKeys[id]
+            if not peer or peer.identity ~= identity then
+                chatPeerCounter = chatPeerCounter + 1
+                peer = {identity=identity, key=chatSession .. "_p" .. chatPeerCounter}
+                chatPeerKeys[id] = peer
+            end
+            active[id] = true
+            players[#players+1] = {id=id, name=info.name, side=chatPlayerSide(id, info), key=peer.key}
+        end
+    end
+    for id in pairs(chatPeerKeys) do if not active[id] then chatPeerKeys[id] = nil end end
+    return players
+end
+local function chatPublish(stopped)
+    local rows = {table.concat({"DCSCHAT2", os.time(), chatSession, chatSequence, stopped and "STOPPED" or "ONLINE"}, "\t")}
+    for _, row in ipairs(chatRows) do rows[#rows + 1] = row end
+    for _, row in ipairs(chatResults) do rows[#rows + 1] = row end
+    if not stopped then
+        for _, player in ipairs(chatPlayers()) do
+            rows[#rows+1] = table.concat({"P", player.id, encode(player.name), player.side, player.key}, "\t")
+        end
+    end
+    local ok, err = writeCapture(logDir .. "DCSMapChat." .. ((chatSequence % 2) + 1), table.concat(rows, "\n"))
+    if ok then chatSequence = chatSequence + 1 else report(os.time(), err) end
+end
+local function chatAdd(name, message, source, requestId, channel, target)
+    chatCounter = chatCounter + 1
+    chatRows[#chatRows + 1] = table.concat({"M", chatSession .. "_" .. chatCounter, os.time(), source,
+        encode(tostring(name or "服务器"):sub(1, 200)), encode(tostring(message or ""):sub(1, 2000)), requestId or "",
+        channel or "public", encode(target or "")}, "\t")
+    while #chatRows > 200 do table.remove(chatRows, 1) end
+    chatPublish(false)
+end
+local function chatAcknowledge(id, state)
+    chatResults[#chatResults + 1] = "A\t" .. id .. "\t" .. state
+    while #chatResults > 50 do table.remove(chatResults, 1) end
+end
+local function chatDispatch(text, channel, target, recipientKey)
+    local label, recipients = "所有人", {}
+    if channel == "coalition" then
+        if target ~= 1 and target ~= 2 then return "invalid" end
+        label = target == 1 and "红方" or "蓝方"
+        for _, player in ipairs(chatPlayers()) do
+            if player.side == target then recipients[#recipients+1] = player.id end
+        end
+        if #recipients == 0 then return "no_recipients" end
+    elseif channel == "private" then
+        for _, player in ipairs(chatPlayers()) do
+            if player.id == target and player.key == recipientKey then
+                label = player.name; recipients[1] = player.id; break
+            end
+        end
+        if #recipients == 0 then return "target_missing" end
+    elseif channel ~= "public" then return "invalid" end
+    local message = "[网页消息] " .. text
+    chatSending = true
+    local successes = 0
+    if channel == "public" then
+        local ok, result = pcall(net.send_chat, message, true)
+        if ok and result ~= false then successes = 1 end
+    else
+        for _, id in ipairs(recipients) do
+            local ok, result = pcall(net.send_chat_to, message, id)
+            if ok and result ~= false then successes = successes + 1 end
+        end
+    end
+    chatSending = false
+    if successes == 0 then return "failed" end
+    return successes < #recipients and "partial" or "sent", label, message
+end
+local function chatPoll()
+    local now = os.time()
+    if now < chatNextAt then return end
+    chatNextAt = now + 1
+    local ok, err = pcall(function()
+        local files = {}
+        for name in lfs.dir(logDir) do
+            if name:match("^DCSMapChatSend%.[0-9a-f]+%.txt$") then files[#files + 1] = name end
+        end
+        table.sort(files)
+        for index, name in ipairs(files) do
+            if index > 20 then break end
+            local id = name:match("^DCSMapChatSend%.([0-9a-f]+)%.txt$")
+            local path = logDir .. name
+            local file = io.open(path, "rb")
+            local data
+            if file then data = file:read(2049); file:close() end
+            local removed, removeError
+            if data then removed, removeError = os.remove(path) end
+            if data and removed == nil and removeError == nil then
+                local probe = io.open(path, "rb")
+                if probe then probe:close() else removed = true end
+            end
+            if data and removed then
+                -- Accept both Windows CRLF and LF, including requests from the old web service.
+                data = data:gsub("\r\n", "\n")
+                local stamp, session, channel, target, recipientKey, text = data:match("^DCSCHATSEND2\t(%d+)\t([%w_-]+)\t(%a+)\t(%d+)\t([%w_-]*)\t([^\r\n]+)\n$")
+                if not stamp then
+                    stamp, session, text = data:match("^DCSCHATSEND1\t(%d+)\t([%w_-]+)\t([^\r\n]+)\n$")
+                    channel, target, recipientKey = "public", "0", ""
+                end
+                stamp, target = tonumber(stamp), tonumber(target)
+                if #id ~= 32 or not stamp then chatAcknowledge(id, "invalid")
+                elseif session ~= chatSession then chatAcknowledge(id, "session_changed")
+                elseif now - stamp > 15 or stamp > now + 2 then chatAcknowledge(id, "expired")
+                else
+                    text = text:gsub("%%(%x%x)", function(v) return string.char(tonumber(v, 16)) end)
+                    if #text > 800 or #text == 0 or text:find("[%z\1-\31\127]") or suspended then
+                        chatAcknowledge(id, "invalid")
+                    else
+                        local status, label, message = chatDispatch(text, channel, target, recipientKey)
+                        if status == "sent" or status == "partial" then
+                            chatAdd("网页访客", message, "web", id, channel, label)
+                        end
+                        chatAcknowledge(id, status)
+                    end
+                end
+            end
+        end
+    end)
+    if not ok then chatSending = false; report(now, err) end
+    chatPublish(suspended)
+end
+local function chatPublicMessage(id, message, recipient)
+    -- Legacy callbacks use a boolean; newer versions use -1/all, -2/allies or a player ID.
+    if chatSending or type(message) ~= "string" or message == "" then return end
+    local ok, info = pcall(net.get_player_info, id)
+    local channel, target = "unknown", "频道未知"
+    if recipient == true or recipient == -1 then channel, target = "public", "所有人"
+    elseif recipient == false or recipient == -2 then
+        local side = ok and type(info) == "table" and chatPlayerSide(tonumber(id), info)
+        channel, target = "coalition", side == 1 and "红方" or side == 2 and "蓝方" or "阵营未知"
+    elseif type(recipient) == "number" and recipient >= 0 then
+        local got, receiver = pcall(net.get_player_info, recipient)
+        channel, target = "private", got and type(receiver) == "table" and receiver.name or ("玩家 #" .. recipient)
+    end
+    chatAdd(ok and type(info) == "table" and info.name or "玩家", message, "game", "", channel, target)
+    -- No return value: leave other Hooks and DCS chat behavior unchanged.
+end
+
+
 DCS.setUserCallbacks({
-    onSimulationFrame = function() sampleRoster(false); sample() end,
+    onSimulationFrame = function() chatPoll(); sampleRoster(false); sample() end,
+    onPlayerTrySendChat = chatPublicMessage,
     onSimulationPause = function() paused = true; sampleRoster(true); nextAt = 0; sample() end,
     onSimulationResume = function() paused = false; sampleRoster(true); nextAt = 0; sample() end,
-    onPlayerConnect = function() sampleRoster(true) end,
-    onPlayerDisconnect = function(id) sampleRoster(true, id) end,
+    onPlayerConnect = function(id) chatPeerKeys[tonumber(id)] = nil; sampleRoster(true) end,
+    onPlayerDisconnect = function(id) chatPeerKeys[tonumber(id)] = nil; sampleRoster(true, id) end,
     onPlayerChangeSlot = function() sampleRoster(true) end,
     onMissionLoadBegin = function()
         suspended = true
@@ -428,11 +617,12 @@ DCS.setUserCallbacks({
     onSimulationStop = function()
         suspended = true
         paused = false
+        chatPublish(true)
         sampleRoster(true, nil, true)
         writeSnapshot(os.time(), "", "STOPPED")
     end
 })
 
 if type(log) == "table" and type(log.write) == "function" then
-    pcall(log.write, "DCSMapTelemetry", log.INFO or 3, "Loaded telemetry pause-state-v2")
+    pcall(log.write, "DCSMapTelemetry", log.INFO or 3, "Loaded telemetry pause-state-v2 chat-v3")
 end

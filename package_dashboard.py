@@ -16,10 +16,13 @@ PYTHON_DIRECTORY = Path("python310")
 
 RELEASE_FILES = (
     "dashboard.py",
+    "chat.py",
     "DCSMapTelemetry.lua",
     "打开地图.cmd",
     "关闭地图.cmd",
     "README.md",
+    "VERSION",
+    "CHANGELOG.md",
     "README.en.md",
     "docs/MAINTENANCE.en.md",
     "docs/PRIVACY.md",
@@ -31,11 +34,14 @@ RELEASE_FILES = (
     "licenses/pydcs-LGPL-3.0.txt",
     "licenses/GPL-3.0.txt",
     "使用说明.txt",
+    "地图图标对照.png",
     "DCS网页地图交接手册.md",
     "data/airfields.json",
     "web/index.html",
     "web/map.css",
     "web/map.js",
+    "web/chat.js",
+    "web/i18n.js",
     "web/icons/missile.png",
     "web/land.geojson",
 )
