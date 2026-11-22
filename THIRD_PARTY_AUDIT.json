@@ -1,0 +1,323 @@
+{
+  "checked_date": "2026-11-21",
+  "pydcs_comparison_commit": "260ae5942fb26c23d96e90b9c3a3a9d01a60ae41",
+  "historical_import_commit": "unknown",
+  "icons": [
+    {
+      "file": "web/icons/P91000001.png",
+      "sha256": "2e74bce824d140466d607bb608ac3540e0249e27c37dbd4f5d1712a0bfcaf9ba",
+      "identical_dcs_files": [
+        "MissionEditor/data/NewMap/images/russian/P91000001.png"
+      ]
+    },
+    {
+      "file": "web/icons/P91000002.png",
+      "sha256": "3bd88d7d347404b54b821170a0cb26c0ddd9317737b5de7a643996220f57eaf5",
+      "identical_dcs_files": [
+        "MissionEditor/data/NewMap/images/russian/P91000002.png"
+      ]
+    },
+    {
+      "file": "web/icons/P91000004.png",
+      "sha256": "d30a237e508c422705d7aa335fbb6c9266da241736079b5d32b08e7fe7750a28",
+      "identical_dcs_files": [
+        "MissionEditor/data/NewMap/images/russian/P91000004.png"
+      ]
+    },
+    {
+      "file": "web/icons/P91000005.png",
+      "sha256": "4c600755fc429337b7abff3994f5960aebc5149368dfd581d11ee703f10c9c36",
+      "identical_dcs_files": [
+        "MissionEditor/data/NewMap/images/russian/P91000005.png"
+      ]
+    },
+    {
+      "file": "web/icons/P91000020.png",
+      "sha256": "d555a0bd31243c138bb553d4855eb82ec06b0af757ce762cb219e57419352add",
+      "identical_dcs_files": [
+        "MissionEditor/data/NewMap/images/russian/P91000020.png"
+      ]
+    },
+    {
+      "file": "web/icons/P91000021.png",
+      "sha256": "da6759111112fac83c4f6e29628f2b65fc4961399a5157a66cbf0d42b8d7b708",
+      "identical_dcs_files": [
+        "MissionEditor/data/NewMap/images/russian/P91000021.png"
+      ]
+    },
+    {
+      "file": "web/icons/P91000023.png",
+      "sha256": "84cb21c7bcf30c58ec3e4060574a347f5f25b295577d09014672df706a8ede59",
+      "identical_dcs_files": [
+        "MissionEditor/data/NewMap/images/russian/P91000023.png"
+      ]
+    },
+    {
+      "file": "web/icons/P91000024.png",
+      "sha256": "dfb475e394a28f9505aa881ac452354d5cef531d5c5a3f5b74242709e6edec99",
+      "identical_dcs_files": [
+        "MissionEditor/data/NewMap/images/russian/P91000024.png"
+      ]
+    },
+    {
+      "file": "web/icons/P91000027.png",
+      "sha256": "c70e9e450a2a0ba2ce0e9d5e4e9d5b8a084381c9566be045d45d92c09880be81",
+      "identical_dcs_files": [
+        "MissionEditor/data/NewMap/images/russian/P91000027.png"
+      ]
+    },
+    {
+      "file": "web/icons/P91000029.png",
+      "sha256": "fe20c98ea20695ac23ba0c3b96cf3cc1b2fe12c29680c413be1a7549631da398",
+      "identical_dcs_files": [
+        "MissionEditor/data/NewMap/images/russian/P91000029.png"
+      ]
+    },
+    {
+      "file": "web/icons/P91000038.png",
+      "sha256": "78a8fb9776da7ccbccbf97ce1a3aefad42685e9247628cbe54304729740efea6",
+      "identical_dcs_files": [
+        "MissionEditor/data/NewMap/images/russian/P91000038.png"
+      ]
+    },
+    {
+      "file": "web/icons/P91000039.png",
+      "sha256": "ca7746e8c3a85de99fbddd26f3667b82639d0cd1b7f81522c7e60f93829b65cb",
+      "identical_dcs_files": [
+        "MissionEditor/data/NewMap/images/russian/P91000039.png"
+      ]
+    },
+    {
+      "file": "web/icons/P91000040.png",
+      "sha256": "a329ed7533e3ba1e4cecf0d97274eea377e183f015597b81747542a6a4059c15",
+      "identical_dcs_files": [
+        "MissionEditor/data/NewMap/images/russian/P91000040.png"
+      ]
+    },
+    {
+      "file": "web/icons/P91000051.png",
+      "sha256": "d67a2a7438d3bb974bb658e7b27950e9aeb3fdc4a968f38bffb6176292a3c748",
+      "identical_dcs_files": [
+        "MissionEditor/data/NewMap/images/russian/P91000051.png"
+      ]
+    },
+    {
+      "file": "web/icons/P91000052.png",
+      "sha256": "049d496d6a5e1e91bacca361fe2e8ee845dd1796b7184a9d23ae11694d72fe35",
+      "identical_dcs_files": [
+        "MissionEditor/data/NewMap/images/russian/P91000052.png"
+      ]
+    },
+    {
+      "file": "web/icons/P91000053.png",
+      "sha256": "02cbdcb657438fc8a3c6427081eaa4607cc6299ecdbee78f78cb5c84ed891315",
+      "identical_dcs_files": [
+        "MissionEditor/data/NewMap/images/russian/P91000053.png"
+      ]
+    },
+    {
+      "file": "web/icons/P91000054.png",
+      "sha256": "e2fec11881b63d444e69e99eef6ad35c450c4d821e9ec12674fe45f272fb248a",
+      "identical_dcs_files": [
+        "MissionEditor/data/NewMap/images/russian/P91000054.png"
+      ]
+    },
+    {
+      "file": "web/icons/P91000056.png",
+      "sha256": "5cd7a9020795dbe87ca3568bc4bfef412beb14de9c8f1727bca229bf67850653",
+      "identical_dcs_files": [
+        "MissionEditor/data/NewMap/images/russian/P91000056.png"
+      ]
+    },
+    {
+      "file": "web/icons/P91000060.png",
+      "sha256": "c8f6b6d5a14489ef590fc3ec8c595ad2ce31928be44e22e79e13f90b6ccce0d1",
+      "identical_dcs_files": [
+        "MissionEditor/data/NewMap/images/russian/P91000060.png"
+      ]
+    },
+    {
+      "file": "web/icons/P91000065.png",
+      "sha256": "f4025395676a21ca04dcfacfe85ab113111151d5c650140175cdad10021601f4",
+      "identical_dcs_files": [
+        "MissionEditor/data/NewMap/images/russian/P91000065.png"
+      ]
+    },
+    {
+      "file": "web/icons/P91000066.png",
+      "sha256": "32c443cf87a4046ad82992a3879057fda471a5d389c101ff6a449f17b1fa010f",
+      "identical_dcs_files": [
+        "MissionEditor/data/NewMap/images/russian/P91000066.png"
+      ]
+    },
+    {
+      "file": "web/icons/P91000067.png",
+      "sha256": "3e7e76167dbd630e713ef7ba0c5ba812d10ecb5889e7d3739d1582d0061027d2",
+      "identical_dcs_files": [
+        "MissionEditor/data/NewMap/images/russian/P91000067.png"
+      ]
+    },
+    {
+      "file": "web/icons/P91000068.png",
+      "sha256": "237ea1bad5658f898030d00db4e3d6ce5f4856aa986d6ecfdefe672cef01b453",
+      "identical_dcs_files": [
+        "MissionEditor/data/NewMap/images/russian/P91000068.png"
+      ]
+    },
+    {
+      "file": "web/icons/P91000069.png",
+      "sha256": "61974f801e42df60d523f234006c6c1adc58ca28c1ac1af63b00a5d5b59d67cf",
+      "identical_dcs_files": [
+        "MissionEditor/data/NewMap/images/russian/P91000069.png"
+      ]
+    },
+    {
+      "file": "web/icons/P91000070.png",
+      "sha256": "d4c8e853e1db27af813bfd65874f1dc5636c8af843ee8e0c1a2c65bdd3481b8b",
+      "identical_dcs_files": [
+        "MissionEditor/data/NewMap/images/russian/P91000070.png"
+      ]
+    },
+    {
+      "file": "web/icons/P91000071.png",
+      "sha256": "f3342bb695d71bf424a2b379a6958fc2275738e4b76a337b053f438eb9fcae15",
+      "identical_dcs_files": [
+        "MissionEditor/data/NewMap/images/russian/P91000071.png"
+      ]
+    },
+    {
+      "file": "web/icons/P91000072.png",
+      "sha256": "24e81f8f12d4e181dc7e913550c922200f7219e381d61b8d1190f5670ffe3c8d",
+      "identical_dcs_files": [
+        "MissionEditor/data/NewMap/images/russian/P91000072.png"
+      ]
+    },
+    {
+      "file": "web/icons/P91000076.png",
+      "sha256": "ab1da63cd260cdaf4b668f08bbc21d2060006f371bec9ec5da4f89bec191639b",
+      "identical_dcs_files": [
+        "MissionEditor/data/NewMap/images/russian/P91000076.png"
+      ]
+    },
+    {
+      "file": "web/icons/P91000108.png",
+      "sha256": "7908714c9bb8bd0b78a8178c4c1ce07d4d70f444ca0eb0c7b4489bd870abe637",
+      "identical_dcs_files": [
+        "MissionEditor/data/NewMap/images/russian/P91000108.png"
+      ]
+    }
+  ],
+  "airports": {
+    "Caucasus": {
+      "local_airports": 21,
+      "matched_airports": 21,
+      "unmatched": [],
+      "upstream_git_blob_sha1": "e31d5b740dd55714ca64ff6133154b175fc9c7e6"
+    },
+    "PersianGulf": {
+      "local_airports": 29,
+      "matched_airports": 29,
+      "unmatched": [],
+      "upstream_git_blob_sha1": "90409a2480d56e133702349da1bd44d839517cff"
+    },
+    "Syria": {
+      "local_airports": 224,
+      "matched_airports": 224,
+      "unmatched": [],
+      "upstream_git_blob_sha1": "db2e6978a0045c4c16b94d2a579099294f19ae01"
+    },
+    "MarianaIslands": {
+      "local_airports": 8,
+      "matched_airports": 8,
+      "unmatched": [],
+      "upstream_git_blob_sha1": "84c0c425692805c923f4e260001a323867bf3b5e"
+    }
+  },
+  "unresolved": [
+    "Project original-code license not selected",
+    "Natural Earth original version and transformation record not located"
+  ],
+  "data_airfields_sha256": "0e2b91aa61043404be2e7defed5b6e5a89c27852fee90d5cdc788b16315b8b22",
+  "projections": {
+    "Caucasus": {
+      "matched_with_rounded_offsets": true,
+      "upstream_parameters": {
+        "central_meridian": 33,
+        "false_easting": -99516.9999999732,
+        "false_northing": -4998114.999999984,
+        "scale_factor": 0.9996
+      },
+      "local_parameters": [
+        33,
+        -99517,
+        -4998115
+      ]
+    },
+    "PersianGulf": {
+      "matched_with_rounded_offsets": true,
+      "upstream_parameters": {
+        "central_meridian": 57,
+        "false_easting": 75755.99999999645,
+        "false_northing": -2894933.0000000377,
+        "scale_factor": 0.9996
+      },
+      "local_parameters": [
+        57,
+        75756,
+        -2894933
+      ]
+    },
+    "Syria": {
+      "matched_with_rounded_offsets": true,
+      "upstream_parameters": {
+        "central_meridian": 39,
+        "false_easting": 282801.00000003993,
+        "false_northing": -3879865.9999999935,
+        "scale_factor": 0.9996
+      },
+      "local_parameters": [
+        39,
+        282801,
+        -3879866
+      ]
+    },
+    "MarianaIslands": {
+      "matched_with_rounded_offsets": true,
+      "upstream_parameters": {
+        "central_meridian": 147,
+        "false_easting": 238417.99999989968,
+        "false_northing": -1491840.000000048,
+        "scale_factor": 0.9996
+      },
+      "local_parameters": [
+        147,
+        238418,
+        -1491840
+      ]
+    }
+  },
+  "project_assets": [
+    {
+      "file": "web/icons/missile.png",
+      "sha256": "ade37328b58f306a3af1a17d9a50d465bcc4cc2c36dcd6f413ebfa7b4cbffe17",
+      "origin": "Generated with image generation tool for this project",
+      "created_date": "2026-11-21"
+    }
+  ],
+  "privacy_review": {
+    "date": "2026-11-22",
+    "scope": "Explicit source and release file allowlists; generic documentation and synthetic screenshots",
+    "excluded": [
+      "DCS profiles",
+      "missions",
+      "logs",
+      "snapshots",
+      "player rosters",
+      "credentials",
+      "local backups",
+      "private history"
+    ],
+    "handoff_manual": "Rewritten as a generic deployment and maintenance guide",
+    "note": "Privacy review does not change third-party ownership or resolve historical source-record gaps."
+  }
+}

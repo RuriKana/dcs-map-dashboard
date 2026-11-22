@@ -1,0 +1,57 @@
+DCS Map Dashboard — 第三方来源与授权核查
+核查日期：2026-11-21
+
+本说明记录当前文件的来源和核查结果，不为第三方材料重新授权，也不代替本项目自身的许可证。当前尚未选定覆盖本项目原创部分的许可证。第三方材料按各自许可保留；仓库公开可见不代表所有内容统一采用某个开源许可证。英文说明见 docs/THIRD_PARTY.en.md。
+
+一、Python 运行环境
+
+发布包携带官方 Python 3.10.11 Windows x64 免安装环境。主程序和打包程序使用 Python 标准库；当前没有安装或导入 pydcs，也没有引入第三方前端框架。前端使用原生 JavaScript、CSS 和 SVG。
+随包 python310/LICENSE.txt 包含 Python 及其所含第三方软件的授权说明，应完整保留。
+来源：https://www.python.org/downloads/release/python-31011/
+许可参考：https://docs.python.org/3.10/license.html
+
+二、pydcs 机场和投影参考数据
+
+来源项目：https://github.com/pydcs/dcs
+上游许可：GNU LGPL version 3；见 licenses/pydcs-LGPL-3.0.txt 及其引用的 licenses/GPL-3.0.txt。相关贡献者及材料的权利归各自权利人所有。
+本次核对提交：260ae5942fb26c23d96e90b9c3a3a9d01a60ae41。
+这是本次用于比对的固定提交，不表示已找回最初导入数据时使用的提交；历史导入提交尚不明确。
+
+本项目 data/airfields.json 从机场资料保留 id、name、x、z 字段，坐标保留两位小数；共 282 条。与上述上游提交逐条核对后，高加索 21 条、波斯湾 29 条、叙利亚 224 条、马里亚纳 8 条全部匹配，x、z 误差不超过 0.00501 米。
+对应上游文件：
+https://github.com/pydcs/dcs/blob/260ae5942fb26c23d96e90b9c3a3a9d01a60ae41/dcs/terrain/caucasus/airports.py
+https://github.com/pydcs/dcs/blob/260ae5942fb26c23d96e90b9c3a3a9d01a60ae41/dcs/terrain/persiangulf/airports.py
+https://github.com/pydcs/dcs/blob/260ae5942fb26c23d96e90b9c3a3a9d01a60ae41/dcs/terrain/syria/airports.py
+https://github.com/pydcs/dcs/blob/260ae5942fb26c23d96e90b9c3a3a9d01a60ae41/dcs/terrain/marianaislands/airports.py
+
+dashboard.py 中四个地形的中央经线、假东、假北和 0.9996 比例系数，与上游相应目录的 projection.py 一致，其中假东、假北取整。本项目未直接调用上游投影类。
+详细数据比对和文件指纹见 THIRD_PARTY_AUDIT.json。公开时应保留来源、许可及实际修改说明；本次附上许可文本，不代表已对整个项目的最终许可证适用范围作出结论。
+
+三、在线地图与离线地理数据
+
+OpenStreetMap：道路底图使用 https://tile.openstreetmap.org/ 在线瓦片。底层开放数据采用 ODbL，保留 OpenStreetMap contributors 署名和许可链接。数据开放并不等于瓦片服务没有使用限制；遵守服务政策，不提供批量预取或离线下载功能。
+https://www.openstreetmap.org/copyright
+https://operations.osmfoundation.org/policies/tiles/
+
+OpenTopoMap：地形底图使用 https://a.tile.opentopomap.org/ 在线瓦片。官方项目说明在线地图采用 CC-BY-SA；本项目保留 OpenTopoMap 署名和链接。具体服务条款以提供方说明为准。
+https://github.com/der-stefan/OpenTopoMap
+https://opentopomap.org/about
+
+Natural Earth：项目既有记录将 web/land.geojson 的离线海岸数据归于 Natural Earth；本次未找回原始下载版本及完整转换脚本，不将来源记录误写成已完成逐字节上游匹配。官方声明其矢量和栅格地图数据属于公有领域。本项目保留 Natural Earth 来源标识。
+https://www.naturalearthdata.com/about/terms-of-use/
+
+四、DCS 图标来源
+
+web/icons 中的全部 29 张 PNG 与本机 DCS World 的以下目录内同名文件逐字节相同：
+MissionEditor/data/NewMap/images/russian/
+各文件的 SHA-256 和匹配位置见 THIRD_PARTY_AUDIT.json；清单不包含个人安装绝对路径。
+
+web/icons/missile.png 为本项目通过图像生成工具制作的导弹图标，不属于上述 DCS 素材清单。图标原始朝向为尖头朝上，网页按武器水平飞行方向旋转并沿用阵营着色；地图显示大小为 36 像素。
+
+五、发布范围与待补充记录
+
+公开源码及分发包使用明确的文件清单生成。日志、任务、服务器设置、地图快照、玩家名单、凭据、备份及私人历史不在发布清单中；交接手册已改写为通用维护文档，演示截图使用虚构名称。
+原创部分尚未选定项目许可证；第三方材料保留各自许可。Natural Earth 原始下载版本和转换脚本尚未找回，历史 pydcs 导入提交也不明确；上述记录保持如实披露。
+隐私说明见 docs/PRIVACY.md，英文第三方说明见 docs/THIRD_PARTY.en.md。
+
+本项目为非官方 DCS 工具，并非由 Eagle Dynamics SA 制作或支持。

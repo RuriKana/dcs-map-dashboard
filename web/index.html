@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>DCS 服务器地图</title>
+  <link rel="stylesheet" href="/map.css">
+  <script src="/map.js" defer></script>
+</head>
+<body>
+  <header class="command-bar">
+    <div class="server">
+      <span id="connection-dot" aria-hidden="true"></span>
+      <strong id="server-name">DCS 服务器</strong>
+      <div class="server-context" aria-label="地图状态">
+        <small id="description"></small>
+        <small id="updated" hidden></small>
+      </div>
+    </div>
+    <nav class="map-toolbar" aria-label="地图工具">
+      <button type="button" data-menu="players" aria-expanded="false" aria-controls="players-menu">玩家</button>
+      <button type="button" data-menu="layers" aria-expanded="false" aria-controls="layers-menu">地图图层</button>
+      <button type="button" data-menu="objects" aria-expanded="false" aria-controls="objects-menu">地图对象</button>
+      <select id="basemap" aria-label="地形选择">
+        <option value="topo">地形</option>
+        <option value="street">道路</option>
+        <option value="local">离线海岸</option>
+      </select>
+      <span class="zoom-group" role="group" aria-label="地图缩放">
+        <button type="button" id="minus" aria-label="缩小地图">−</button>
+        <button type="button" id="plus" aria-label="放大地图">+</button>
+      </span>
+      <button type="button" id="fit" aria-pressed="false">全图</button>
+      <button type="button" data-menu="factions" aria-expanded="false" aria-controls="factions-menu">阵营</button>
+    </nav>
+    <div class="mission">
+      <span class="mission-title"><small>当前任务</small><strong id="mission">正在读取任务</strong></span>
+      <span id="status" role="status">读取中</span>
+    </div>
+  </header>
+  <main class="map-panel" aria-label="DCS 任务地图">
+    <div id="map-frame">
+      <svg id="land" aria-hidden="true"></svg>
+      <div id="tiles" aria-hidden="true"></div>
+      <svg id="map" role="group" aria-label="DCS 交互地图" viewBox="0 0 1000 650" preserveAspectRatio="none"></svg>
+    </div>
+    <div class="north" aria-label="北向朝上">N<span aria-hidden="true">↑</span></div>
+    <div class="scale" id="scale"></div>
+    <section class="map-menu" id="players-menu" aria-labelledby="players-heading" hidden>
+      <div class="panel-heading"><h2 id="players-heading">在线玩家</h2><span id="player-count"></span></div>
+      <ul class="player-roster" id="player-roster"></ul>
+      <p class="empty" id="player-empty">等待服务器玩家数据</p>
+    </section>
+    <section class="map-menu" id="layers-menu" aria-labelledby="layers-heading" hidden>
+      <h2 id="layers-heading">地图图层</h2>
+      <div id="layers"></div>
+    </section>
+    <section class="map-menu" id="objects-menu" aria-labelledby="objects-heading" hidden>
+      <div class="panel-heading"><h2 id="objects-heading">地图对象</h2><span id="resultCount"></span></div>
+      <div class="object-categories" role="group" aria-label="对象分类">
+        <button type="button" data-object-category="all" aria-pressed="true">全部</button>
+        <button type="button" data-object-category="static" aria-pressed="false">静态物体</button>
+        <button type="button" data-object-category="helicopter" aria-pressed="false">直升机</button>
+        <button type="button" data-object-category="plane" aria-pressed="false">飞机</button>
+        <button type="button" data-object-category="vehicle" aria-pressed="false">车辆</button>
+        <button type="button" data-object-category="ship" aria-pressed="false">舰船</button>
+      </div>
+      <label class="search">
+        <span class="sr-only">搜索地图对象</span>
+        <input id="search" type="search" placeholder="搜索地图对象">
+      </label>
+      <div id="objects"></div>
+    </section>
+    <section class="map-menu" id="factions-menu" aria-labelledby="factions-heading" hidden>
+      <h2 id="factions-heading">阵营</h2>
+      <label class="faction"><i class="dot blue" aria-hidden="true"></i>蓝方<input type="checkbox" data-faction="2" checked></label>
+      <label class="faction"><i class="dot red" aria-hidden="true"></i>红方<input type="checkbox" data-faction="1" checked></label>
+      <label class="faction"><i class="dot neutral" aria-hidden="true"></i>中立<input type="checkbox" data-faction="0" checked></label>
+    </section>
+    <div id="selection" hidden></div>
+    <div id="attribution">
+      <a id="street-credit" href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a>
+      <a id="topo-credit" href="https://opentopomap.org">OpenTopoMap</a>
+      <a href="https://www.naturalearthdata.com">Natural Earth</a>
+    </div>
+  </main>
+</body>
+</html>
