@@ -86,6 +86,11 @@ const circumference=2*Math.PI*6378137;
 const half=circumference/2;
 let geographic=false, aprons=[], runways=[], land=[], baseMode="topo";
 const tileNodes=new Map();
+try {
+  const saved = localStorage.getItem("dcsmap.basemap");
+  if (["topo", "street", "local"].includes(saved)) baseMode = saved;
+} catch {}
+$("basemap").value = baseMode;
 function geo(lat,lon){
   const angle=Math.max(-85,Math.min(85,lat))*Math.PI/180;
   return [6378137*Math.asinh(Math.tan(angle)),6378137*lon*Math.PI/180];
@@ -121,30 +126,47 @@ function paintBase(){
   if(useTiles){
     const zoom=Math.min(19,Math.max(2,Math.round(Math.log2(circumference/(256*view.mpp)))));
     const limit=2**zoom, span=circumference/limit;
-    for(let a=Math.max(0,Math.floor((left+half)/span)); a<=Math.min(limit-1,Math.floor((right+half)/span));a++){
-      for(let b=Math.max(0,Math.floor((half-high)/span)); b<=Math.min(limit-1,Math.floor((half-low)/span));b++){
-        const file=zoom+"/"+a+"/"+b+".png";
-        const localMode=baseMode==="topo"&&zoom>16?"street":baseMode;
-        const key=localMode+"/"+file; needed.add(key);
-        let tile=tileNodes.get(key);
-        if(!tile){
-          tile=node("img","tile");tile.alt="";tile.draggable=false;tile.decoding="async";
-          tile.referrerPolicy="strict-origin-when-cross-origin";
-          tile.onerror=()=>{
-            if(localMode==="topo"&&!tile.dataset.fallback){tile.dataset.fallback="1";tile.src=basemaps.street+file;}
-            else tile.style.visibility="hidden";
-          };
-          tile.src=basemaps[localMode]+file;
-          tileNodes.set(key,tile);tiler.append(tile);
-        }
-        const [x,y]=point(half-b*span,a*span-half);
-        tile.style.transform="translate("+Math.floor(x)+"px,"+Math.floor(y)+"px)";
-        const width=Math.ceil(span/view.mpp)+1;
-        tile.style.width=tile.style.height=width+"px";
+    const candidates=[];
+    const centerA=(view.z+half)/span, centerB=(half-view.x)/span;
+    for(let a=Math.max(0,Math.floor((left+half)/span));a<=Math.min(limit-1,Math.floor((right+half)/span));a++){
+      for(let b=Math.max(0,Math.floor((half-high)/span));b<=Math.min(limit-1,Math.floor((half-low)/span));b++){
+        candidates.push({a,b,distance:(a+.5-centerA)**2+(b+.5-centerB)**2});
       }
     }
+    candidates.sort((a,b)=>a.distance-b.distance);
+    for(const [index,{a,b}] of candidates.entries()){
+      const file=zoom+"/"+a+"/"+b+".png";
+      const localMode=baseMode==="topo"&&zoom>16?"street":baseMode;
+      const key=localMode+"/"+file; needed.add(key);
+      let tile=tileNodes.get(key);
+      if(!tile){
+        tile=node("img","tile");tile.alt="";tile.draggable=false;tile.decoding="async";
+        tile.fetchPriority=index<4?"high":"low";
+        tile.referrerPolicy="strict-origin-when-cross-origin";
+        const fallback=()=>{
+          clearTimeout(tile.fallbackTimer);
+          if(tile.disposed)return;
+          if(localMode==="topo"&&!tile.dataset.fallback){tile.dataset.fallback="1";tile.src=basemaps.street+file;}
+          else tile.style.visibility="hidden";
+        };
+        tile.onload=()=>clearTimeout(tile.fallbackTimer);
+        tile.onerror=fallback;
+        tile.src=basemaps[localMode]+file;
+        if(localMode==="topo")tile.fallbackTimer=setTimeout(()=>{
+          if(!tile.complete||!tile.naturalWidth)fallback();
+        },5000);
+        tileNodes.set(key,tile);tiler.append(tile);
+      }
+      const [x,y]=point(half-b*span,a*span-half);
+      tile.style.transform="translate("+Math.floor(x)+"px,"+Math.floor(y)+"px)";
+      const width=Math.ceil(span/view.mpp)+1;
+      tile.style.width=tile.style.height=width+"px";
+    }
   }
-  for(const [key,tile] of tileNodes)if(!needed.has(key)){tile.remove();tileNodes.delete(key);}
+  for(const [key,tile] of tileNodes)if(!needed.has(key)){
+    clearTimeout(tile.fallbackTimer);tile.disposed=true;tile.onload=tile.onerror=null;
+    tile.removeAttribute("src");tile.remove();tileNodes.delete(key);
+  }
   $("attribution").hidden=!geographic;
   $("topo-credit").hidden=baseMode!=="topo";
   $("street-credit").hidden=baseMode==="local";
@@ -450,7 +472,11 @@ for (const button of objectCategoryButtons) {
     listing();
   });
 }
-$("basemap").addEventListener("change",e=>{baseMode=e.target.value;draw();});
+$("basemap").addEventListener("change",e=>{
+  baseMode=e.target.value;
+  try { localStorage.setItem("dcsmap.basemap",baseMode); } catch {}
+  draw();
+});
 for (const input of document.querySelectorAll("[data-faction]")) {
   input.addEventListener("change", () => {
     const id = Number(input.dataset.faction);

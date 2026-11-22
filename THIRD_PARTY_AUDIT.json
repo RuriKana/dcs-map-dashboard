@@ -302,6 +302,12 @@
       "sha256": "ade37328b58f306a3af1a17d9a50d465bcc4cc2c36dcd6f413ebfa7b4cbffe17",
       "origin": "Generated with image generation tool for this project",
       "created_date": "2026-11-21"
+    },
+    {
+      "file": "web/icons/missile.webp",
+      "sha256": "6468bc99a3ee98a3ff74182c6607f1b4f8a11604e06e5cc6a91033d3f28edf6c",
+      "origin": "Pixel-identical lossless WebP encoding of web/icons/missile.png",
+      "rgba_pixels_verified_identical": true
     }
   ],
   "privacy_review": {

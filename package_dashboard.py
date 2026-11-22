@@ -17,6 +17,7 @@ PYTHON_DIRECTORY = Path("python310")
 RELEASE_FILES = (
     "dashboard.py",
     "chat.py",
+    "map_transport.py",
     "DCSMapTelemetry.lua",
     "打开地图.cmd",
     "关闭地图.cmd",
@@ -43,6 +44,7 @@ RELEASE_FILES = (
     "web/chat.js",
     "web/i18n.js",
     "web/icons/missile.png",
+    "web/icons/missile.webp",
     "web/land.geojson",
 )
 

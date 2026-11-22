@@ -460,7 +460,7 @@ local function chatPlayers()
                 chatPeerKeys[id] = peer
             end
             active[id] = true
-            players[#players+1] = {id=id, name=info.name, side=chatPlayerSide(id, info), key=peer.key}
+            players[#players+1] = {id=id, name=info.name, side=chatPlayerSide(id, info), key=peer.key, lang=info.lang}
         end
     end
     for id in pairs(chatPeerKeys) do if not active[id] then chatPeerKeys[id] = nil end end
@@ -490,38 +490,37 @@ local function chatAcknowledge(id, state)
     chatResults[#chatResults + 1] = "A\t" .. id .. "\t" .. state
     while #chatResults > 50 do table.remove(chatResults, 1) end
 end
+-- Language is read only from the receiving DCS client, never from the browser.
+local function chatPrefix(language)
+    local value = type(language) == "string" and language:lower():gsub("_", "-") or ""
+    local chinese = value:match("^zh") or value == "cn" or value == "chinese" or value == "chs" or value == "cht"
+    return chinese and "[网页消息] " or "[Web Message] "
+end
 local function chatDispatch(text, channel, target, recipientKey)
     local label, recipients = "所有人", {}
+    if channel ~= "public" and channel ~= "coalition" and channel ~= "private" then return "invalid" end
     if channel == "coalition" then
         if target ~= 1 and target ~= 2 then return "invalid" end
         label = target == 1 and "红方" or "蓝方"
-        for _, player in ipairs(chatPlayers()) do
-            if player.side == target then recipients[#recipients+1] = player.id end
+    end
+    for _, player in ipairs(chatPlayers()) do
+        if channel == "public" or (channel == "coalition" and player.side == target)
+            or (channel == "private" and player.id == target and player.key == recipientKey) then
+            recipients[#recipients+1] = player
+            if channel == "private" then label = player.name; break end
         end
-        if #recipients == 0 then return "no_recipients" end
-    elseif channel == "private" then
-        for _, player in ipairs(chatPlayers()) do
-            if player.id == target and player.key == recipientKey then
-                label = player.name; recipients[1] = player.id; break
-            end
-        end
-        if #recipients == 0 then return "target_missing" end
-    elseif channel ~= "public" then return "invalid" end
-    local message = "[网页消息] " .. text
+    end
+    if #recipients == 0 then return channel == "private" and "target_missing" or "no_recipients" end
     chatSending = true
     local successes = 0
-    if channel == "public" then
-        local ok, result = pcall(net.send_chat, message, true)
-        if ok and result ~= false then successes = 1 end
-    else
-        for _, id in ipairs(recipients) do
-            local ok, result = pcall(net.send_chat_to, message, id)
-            if ok and result ~= false then successes = successes + 1 end
-        end
+    for _, player in ipairs(recipients) do
+        local ok, result = pcall(net.send_chat_to, chatPrefix(player.lang) .. text, player.id)
+        if ok and result ~= false then successes = successes + 1 end
     end
     chatSending = false
     if successes == 0 then return "failed" end
-    return successes < #recipients and "partial" or "sent", label, message
+    -- One canonical entry in the web log; per-client prefixes are presentation only.
+    return successes < #recipients and "partial" or "sent", label, "[网页消息] " .. text
 end
 local function chatPoll()
     local now = os.time()
@@ -624,5 +623,5 @@ DCS.setUserCallbacks({
 })
 
 if type(log) == "table" and type(log.write) == "function" then
-    pcall(log.write, "DCSMapTelemetry", log.INFO or 3, "Loaded telemetry pause-state-v2 chat-v3")
+    pcall(log.write, "DCSMapTelemetry", log.INFO or 3, "Loaded telemetry pause-state-v2 chat-v4")
 end

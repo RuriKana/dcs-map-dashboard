@@ -9,17 +9,20 @@ import time
 
 
 class ChatError(Exception):
-    def __init__(self, status, message):
-        self.status, self.message = status, message
+    def __init__(self, status, message, retry_after=0):
+        self.status, self.message, self.retry_after = status, message, retry_after
 
 
 class ChatBridge:
-    def __init__(self, profile, running):
+    def __init__(self, profile, running, sample_interval=1):
+        if type(sample_interval) is not int or not 1 <= sample_interval <= 300:
+            raise ValueError("sample_interval must be an integer from 1 to 300")
+        self.send_interval = sample_interval
         self.logs = Path(profile) / 'Logs'
         self.running = running
         self.lock = threading.Lock()
         self.clients = {}
-        self.last_send = 0
+        self.last_send = float("-inf")
 
     def snapshot(self):
         candidates = []
@@ -51,11 +54,11 @@ class ChatBridge:
             except (OSError, ValueError, IndexError):
                 continue
         if not candidates:
-            return {'ready': False, 'messages': [], 'results': [], 'players': [], 'channels': False, 'session': '', 'reason': '等待新版聊天 Hook，请更新并重启 DCS'}
+            return {'sendInterval': self.send_interval, 'ready': False, 'messages': [], 'results': [], 'players': [], 'channels': False, 'session': '', 'reason': '等待新版聊天 Hook，请更新并重启 DCS'}
         # A new Hook session starts sequence numbering again; choose the most recent write.
         _, _, at, session, state, rows, results, players, schema = max(candidates, key=lambda v: (v[2], v[1]))
         ready = -2 <= time.time() - at <= 10 and state == 'ONLINE' and self.running() is not False
-        return {'ready': ready, 'messages': rows, 'results': results, 'session': session, 'players': players if ready else [],
+        return {'sendInterval': self.send_interval, 'ready': ready, 'messages': rows, 'results': results, 'session': session, 'players': players if ready else [],
                 'channels': schema == 'DCSCHAT2',
                 'reason': '' if ready else '服务器或聊天 Hook 未就绪，暂不能发送'}
 
@@ -84,9 +87,12 @@ class ChatBridge:
             if channel == 'public':
                 target = 0
             now = time.time()
-            if now - self.clients.get(peer, 0) < 3 or now - self.last_send < 1:
-                raise ChatError(429, '发送过快，请稍等 3 秒')
-            self.clients = {k: v for k, v in self.clients.items() if now - v < 60}
+            clock = time.monotonic()
+            retry_after = max(self.send_interval - (clock - self.clients.get(peer, float('-inf'))),
+                              1 - (clock - self.last_send))
+            if retry_after > 0:
+                raise ChatError(429, '发送过快，请稍后再试', retry_after)
+            self.clients = {k: v for k, v in self.clients.items() if clock - v < max(60, self.send_interval)}
             if len(self.clients) >= 4096:
                 raise ChatError(429, '聊天繁忙，请稍后再试')
             pending = []
@@ -115,5 +121,5 @@ class ChatBridge:
                 temporary.replace(target)
             finally:
                 temporary.unlink(missing_ok=True)
-            self.clients[peer] = self.last_send = now
-            return {'id': request_id, 'queued': True, 'expiresIn': 15}
+            self.clients[peer] = self.last_send = clock
+            return {'id': request_id, 'queued': True, 'expiresIn': 15, 'sendInterval': self.send_interval}

@@ -23,6 +23,7 @@ PROJECT = Path(__file__).resolve().parent
 # The official embeddable Python isolates sys.path from the script directory.
 sys.path.insert(0, str(PROJECT))
 from chat import ChatBridge, ChatError
+from map_transport import Resource, MapResponseCache, accepts, file_resource, html_resource, immutable_query, etag_matches
 PROFILE = Path.home() / "Saved Games" / "DCS.dcs_serverrelease"
 WEB = PROJECT / "web"
 DEFAULT_WEB_PORT = 9088
@@ -586,7 +587,11 @@ def dashboard():
             "unitsUnavailable": bool(live and snap.get("unitsUnavailable"))}
 
 
-class DualStackHTTPServer(ThreadingHTTPServer):
+class MapHTTPServer(ThreadingHTTPServer):
+    request_queue_size = 128
+
+
+class DualStackHTTPServer(MapHTTPServer):
     address_family = socket.AF_INET6
 
     def server_bind(self):
@@ -599,28 +604,49 @@ def create_server(port):
         server = DualStackHTTPServer(("::", port), Handler)
     else:
         print("当前系统不支持 IPv6 双栈，地图仅监听 IPv4。", flush=True)
-        server = ThreadingHTTPServer(("0.0.0.0", port), Handler)
-    server.chat_bridge = ChatBridge(PROFILE, lambda: dcs_process_running(PROFILE))
+        server = MapHTTPServer(("0.0.0.0", port), Handler)
+    server.chat_bridge = ChatBridge(PROFILE, lambda: dcs_process_running(PROFILE), REFRESH_INTERVALS["SAMPLE_INTERVAL"])
     server.chat_token = secrets.token_urlsafe(32)
+    server.map_response = MapResponseCache()
     return server
 
 
 class Handler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+    timeout = 15
+    disable_nagle_algorithm = True
     def local_control_allowed(self):
         peer = ipaddress.ip_address(self.client_address[0])
         peer = getattr(peer, "ipv4_mapped", None) or peer
         return (str(peer) == "127.0.0.1"
                 and self.headers.get("Host") == f"127.0.0.1:{self.server.server_port}")
 
-    def respond_json(self, status, data):
-        body = json.dumps(data, ensure_ascii=False).encode("utf-8")
-        self.send_response(status)
-        self.send_header("Content-Type", "application/json; charset=utf-8")
-        self.send_header("Content-Length", str(len(body)))
-        self.send_header("Cache-Control", "no-store")
+    def send_resource(self, status, resource, kind, cache="no-store", conditional=False, vary_accept=False):
+        zipped = resource.gzip is not None and accepts(self.headers.get("Accept-Encoding", ""), "gzip")
+        body = resource.gzip if zipped else resource.raw
+        etag = resource.gzip_etag if zipped else resource.etag
+        not_modified = conditional and etag_matches(self.headers.get("If-None-Match", ""), etag)
+        self.send_response(304 if not_modified else status)
+        self.send_header("Content-Type", kind)
+        if not not_modified:
+            self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", cache)
+        self.send_header("Vary", "Accept-Encoding, Accept" if vary_accept else "Accept-Encoding")
+        if conditional:
+            self.send_header("ETag", etag)
+        if zipped:
+            self.send_header("Content-Encoding", "gzip")
+        if self.close_connection:
+            self.send_header("Connection", "close")
         self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Content-Security-Policy", "default-src 'self'; connect-src 'self' https://tile.openstreetmap.org https://a.tile.opentopomap.org; img-src 'self' https://tile.openstreetmap.org https://a.tile.opentopomap.org; object-src 'none'; frame-ancestors 'none'")
         self.end_headers()
-        self.wfile.write(body)
+        if not not_modified:
+            self.wfile.write(body)
+
+    def respond_json(self, status, data):
+        raw = json.dumps(data, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+        self.send_resource(status, Resource(raw), "application/json; charset=utf-8")
 
     def chat_post(self):
         try:
@@ -647,13 +673,15 @@ class Handler(BaseHTTPRequestHandler):
             self.respond_json(202, self.server.chat_bridge.send(data.get("message"), str(peer),
                               data.get("channel", "public"), data.get("target"), data.get("recipientKey", "")))
         except ChatError as error:
-            self.respond_json(error.status, {"error": error.message})
+            self.respond_json(error.status, {"error": error.message, "retryAfter": error.retry_after})
         except (ValueError, UnicodeError, TimeoutError):
             self.respond_json(400, {"error": "消息格式无效或接收超时"})
         except OSError:
             self.respond_json(503, {"error": "聊天文件暂不可写，请检查服务器日志目录"})
 
     def do_POST(self):
+        # Rejected or partially read POST bodies cannot become another keep-alive request.
+        self.close_connection = True
         if self.path == "/api/chat":
             self.chat_post()
             return
@@ -679,41 +707,42 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/api/chat":
             self.respond_json(200, {**self.server.chat_bridge.snapshot(), "token": self.server.chat_token})
             return
-        if self.path == "/api/control" and not self.local_control_allowed():
-            self.send_error(403)
-            return
-        cache = "no-store"
         if self.path == "/api/control":
-            body = json.dumps({"app": "DCSMap", "token": self.server.control_token,
-                               "pid": os.getpid()}).encode("utf-8")
-            kind = "application/json; charset=utf-8"
-        elif self.path == "/api/map":
-            body = json.dumps(dashboard(), ensure_ascii=False, allow_nan=False).encode("utf-8")
-            kind = "application/json; charset=utf-8"
-        else:
-            resource = {"/": ("index.html", "text/html"), "/map.css": ("map.css", "text/css"),
-                        "/map.js": ("map.js", "text/javascript"),
-                        "/chat.js": ("chat.js", "text/javascript"),
-                        "/i18n.js": ("i18n.js", "text/javascript"),
-                        "/land.geojson": ("land.geojson", "application/geo+json")}.get(self.path)
-            if icon := MAP_ICON.fullmatch(self.path):
-                resource = ("icons/" + icon[1], "image/png")
-                cache = "private, max-age=86400"
-            if not resource or not (WEB / resource[0]).is_file():
-                self.send_error(404)
+            if not self.local_control_allowed():
+                self.send_error(403)
                 return
-            name, kind = resource
-            body = (WEB / name).read_bytes()
-            if not kind.startswith("image/"):
-                kind += "; charset=utf-8"
-        self.send_response(200)
-        self.send_header("Content-Type", kind)
-        self.send_header("Content-Length", str(len(body)))
-        self.send_header("Cache-Control", cache)
-        self.send_header("X-Content-Type-Options", "nosniff")
-        self.send_header("Content-Security-Policy", "default-src 'self'; img-src 'self' https://tile.openstreetmap.org https://a.tile.opentopomap.org; object-src 'none'; frame-ancestors 'none'")
-        self.end_headers()
-        self.wfile.write(body)
+            raw = json.dumps({"app": "DCSMap", "token": self.server.control_token, "pid": os.getpid()}).encode("utf-8")
+            self.send_resource(200, Resource(raw, compress=False), "application/json; charset=utf-8")
+            return
+        if self.path == "/api/map":
+            resource = self.server.map_response.get(PROFILE, dashboard)
+            self.send_resource(200, resource, "application/json; charset=utf-8")
+            return
+        url = urlsplit(self.path)
+        entry = {"/": ("index.html", "text/html"), "/map.css": ("map.css", "text/css"),
+                 "/map.js": ("map.js", "text/javascript"), "/chat.js": ("chat.js", "text/javascript"),
+                 "/i18n.js": ("i18n.js", "text/javascript"), "/land.geojson": ("land.geojson", "application/geo+json")}.get(url.path)
+        vary_accept = False
+        if icon := MAP_ICON.fullmatch(url.path):
+            entry = ("icons/" + icon[1], "image/png")
+            if icon[1] == "missile.png":
+                vary_accept = True
+                if accepts(self.headers.get("Accept", ""), "image/webp") and (WEB / "icons/missile.webp").is_file():
+                    entry = ("icons/missile.webp", "image/webp")
+        if not entry or not (WEB / entry[0]).is_file():
+            self.send_error(404)
+            return
+        name, kind = entry
+        image = kind.startswith("image/")
+        resource = html_resource(WEB) if name == "index.html" else file_resource(WEB / name, compress=not image)
+        cache = "private, no-cache"
+        if immutable_query(url.query, resource):
+            cache = "private, max-age=31536000, immutable"
+        elif image:
+            cache = "private, max-age=86400"
+        if not image:
+            kind += "; charset=utf-8"
+        self.send_resource(200, resource, kind, cache, conditional=True, vary_accept=vary_accept)
 
     def log_message(self, *args):
         pass

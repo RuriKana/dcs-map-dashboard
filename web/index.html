@@ -4,6 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>DCS 服务器地图</title>
+  <link rel="preconnect" href="https://a.tile.opentopomap.org" crossorigin>
+  <link rel="preconnect" href="https://tile.openstreetmap.org" crossorigin>
   <link rel="stylesheet" href="/map.css">
   <script src="/i18n.js" defer></script>
   <script src="/map.js" defer></script>
@@ -104,7 +106,6 @@
         <button id="chat-send" type="submit" disabled>发送</button>
         </div>
       </form>
-      <p class="chat-hint">任何访客都可发送，记录对所有访客可见 · [网页消息] · 每 3 秒一条</p>
       <p id="chat-notice" role="status" aria-live="polite"></p>
     </section>
     <div id="selection" hidden></div>

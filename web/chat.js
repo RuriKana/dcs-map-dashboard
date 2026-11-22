@@ -6,6 +6,12 @@
   const input = el("chat-input"), send = el("chat-send"), notice = el("chat-notice");
   const channelSelect = el("chat-channel"), targetSelect = el("chat-target");
   let token = "", ready = false, busy = false, pending = null, cooldown = 0, signature = "";
+  let sendInterval = 1;
+  const validInterval = value => Number.isInteger(value) && value >= 1 && value <= 300;
+  function waitToSend(seconds) {
+    cooldown = Date.now() + seconds * 1000;
+    setTimeout(controls, Math.ceil(seconds * 1000));
+  }
   let channelSupport = false, players = [], targetSignature = "", lastState = null, noticeKey = "";
   let seen = new Set(), unread = 0, session = "", initialized = false;
   let clock = new Intl.DateTimeFormat(i18n.locale, {hour:"2-digit",minute:"2-digit",second:"2-digit",hourCycle:"h23"});
@@ -55,6 +61,7 @@
   panel.addEventListener("keydown", event => {if (event.key === "Escape") {toggle(false); button.focus();}});
   function render(state) {
     lastState = state; token = state.token; ready = state.ready;
+    if (validInterval(state.sendInterval)) sendInterval = state.sendInterval;
     channelSupport = Boolean(state.channels); players = state.players || [];
     for (const option of channelSelect.children) option.disabled = option.value !== "public" && !channelSupport;
     targets();
@@ -94,7 +101,7 @@
     if (pending) {
       const ack = (state.results || []).find(result => result.id === pending.id);
       if (ack || messages.some(message => message.requestId === pending.id)) {
-        const errors = {expired:"消息等待超过 15 秒，未发送",session_changed:"DCS 已重启，旧消息未发送",invalid:"消息格式无效，未发送",target_missing:"收件人已离线或变化，未发送",no_recipients:"所选阵营当前没有在线玩家，未发送",partial:"已发送，部分玩家未能发送"};
+        const errors = {expired:"消息等待超过 15 秒，未发送",session_changed:"DCS 已重启，旧消息未发送",invalid:"消息格式无效，未发送",target_missing:"收件人已离线或变化，未发送",no_recipients:"当前没有可投递的在线玩家，未发送",partial:"已发送，部分玩家未能发送"};
         setNotice(!ack || ack.status === "sent" ? "已交给 DCS 发送" : errors[ack.status] || "发送失败，请稍后重试");
         pending = null;
       } else if (Date.now() > pending.deadline) {setNotice("未收到服务器确认，请查看聊天记录后再决定是否重发"); pending = null;}
@@ -125,8 +132,11 @@
       }
       const response = await fetch("/api/chat", {method:"POST",headers:{"Content-Type":"application/json","X-DCSMap-Chat":token},body:JSON.stringify(payload)});
       const result = await response.json();
-      if (!response.ok) throw new Error(result.error || "提交失败");
-      pending = {id:result.id, deadline:Date.now() + 20000}; cooldown = Date.now() + 3000;
+      if (!response.ok) {
+        if (response.status === 429 && Number.isFinite(result.retryAfter) && result.retryAfter > 0 && result.retryAfter <= 300) waitToSend(result.retryAfter);
+        throw new Error(result.error || "提交失败");
+      }
+      pending = {id:result.id, deadline:Date.now() + 20000}; waitToSend(validInterval(result.sendInterval) ? result.sendInterval : sendInterval);
       input.value = ""; setNotice("已提交，等待服务器确认…");
     } catch (error) {setNotice(error.message || "网络中断，请检查记录后再决定是否重发");}
     finally {busy = false; controls();}
