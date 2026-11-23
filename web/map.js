@@ -310,10 +310,10 @@ function displayType(r) {
   const builtIn = ["机场", "直升机坪", "舰载起降点", "地图标记", "任务区域", "任务机位", "在途武器", "静态对象"];
   return builtIn.includes(r.type) ? t(r.type) : r.type;
 }
-function detail(r) {
+function detail(r, includeAltitude = true) {
   if(r.layer==="parking") return t("DCS 停机位 ")+r.name;
   if(r.layer==="airport"&&r.planned) return (r.ownershipKnown?t("任务初始阵营 · ")+side(r.side):t("阵营未知"))+" · "+displayType(r);
-  if(r.layer==="aircraft"&&!r.planned) return side(r.side)+" · "+displayType(r)+" · "+(r.air?t("在空中"):t("在地面"))+" · "+fmt.format(r.alt)+" m";
+  if(r.layer==="aircraft"&&!r.planned) return side(r.side)+" · "+displayType(r)+" · "+(r.air?t("在空中"):t("在地面"))+(includeAltitude ? " · "+fmt.format(r.alt)+" m" : "");
   const type = r.flightDeck && r.type !== flightDeckType ? displayType(r) + " · " + t(flightDeckType) : displayType(r);
   if(r.planned) return side(r.side)+" · "+type+t(" · 任务开局位置");
   return side(r.side)+" · "+type;
@@ -321,23 +321,54 @@ function detail(r) {
 function selectedUnitName(record) {
   return record.kind === "P" && record.type ? t("{name}（{type}）", {name:record.name,type:record.type}) : record.name;
 }
+// Detail-only preference: telemetry stays in SI units and coordinates stay unchanged.
+let detailUnits = "metric";
+try {if (localStorage.getItem("dcsmap.detailUnits") === "imperial") detailUnits = "imperial";} catch {}
+function detailMeasurement(value, quantity) {
+  const imperial = detailUnits === "imperial";
+  const altitude = quantity === "altitude";
+  const converted = !Number.isFinite(value) ? null : altitude
+    ? (imperial ? value / 0.3048 : value)
+    : Math.round(value * (imperial ? 3600 / 1852 : 3.6));
+  return {value:converted === null ? "—" : fmt.format(converted),
+    unit:t(altitude ? (imperial ? "英尺" : "米") : (imperial ? "节" : "千米/时"))};
+}
+function appendDetailMeasurement(line, value, quantity) {
+  const measurement = detailMeasurement(value, quantity);
+  const unit = node("button", "unit-toggle", measurement.unit);
+  unit.type = "button"; unit.dataset.quantity = quantity;
+  const hint = t(detailUnits === "metric" ? "点击切换为英制" : "点击切换为公制");
+  unit.title = hint; unit.setAttribute("aria-label", measurement.unit + "，" + hint);
+  unit.onclick = () => {
+    detailUnits = detailUnits === "metric" ? "imperial" : "metric";
+    try {localStorage.setItem("dcsmap.detailUnits", detailUnits);} catch {}
+    showSelection();
+    $("selection").querySelector('[data-quantity="' + quantity + '"]')?.focus({preventScroll:true});
+  };
+  line.append(measurement.value + " ", unit);
+}
 function showSelection() {
   const pane=$("selection"), r=records.find(r=>r.id===selection && recordVisible(r));
+  const focusedQuantity = pane.contains(document.activeElement) ? document.activeElement?.dataset?.quantity : null;
   pane.hidden=!r; pane.replaceChildren();
   if (!r) return;
   const close=node("button","close","×"); close.setAttribute("aria-label",t("关闭详情"));
   close.onclick=()=>{selection=""; draw();};
   const position = r.mgrs || t("MGRS 暂无");
   const showSpeed = ["aircraft", "vehicle", "ship", "weapon"].includes(r.layer);
-  const knots = Number.isFinite(r.speed) ? Math.round(r.speed * 3600 / 1852) : null;
-  const speed = knots === null ? t("速度 —") : fmt.format(knots) + t(" 节");
-  pane.append(close, node("strong", null, selectedUnitName(r)), node("p", null, detail(r)),
-    node("p", null, position + (showSpeed ? " · " + speed : "")));
+  const description = node("p", null, detail(r, false));
+  if (r.layer === "aircraft" && !r.planned) {
+    description.append(" · "); appendDetailMeasurement(description, r.alt, "altitude");
+  }
+  const location = node("p", null, position);
+  if (showSpeed) {location.append(" · "); appendDetailMeasurement(location, r.speed, "speed");}
+  pane.append(close, node("strong", null, selectedUnitName(r)), description, location);
   if(r.layer==="airport"||r.flightDeck){
     const focus=node("button","airport-focus",r.flightDeck?t("放大舰船"):t("放大机场"));
     focus.onclick=()=>focusRecord(r, 7);
     pane.append(focus);
   }
+  if (focusedQuantity) pane.querySelector('[data-quantity="' + focusedQuantity + '"]')?.focus({preventScroll:true});
 }
 function listing() {
   const search=$("search").value.trim().toLowerCase();

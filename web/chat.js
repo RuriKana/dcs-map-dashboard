@@ -5,6 +5,34 @@
   const button = el("chat-toggle"), panel = el("chat-panel"), list = el("chat-list");
   const input = el("chat-input"), send = el("chat-send"), notice = el("chat-notice");
   const channelSelect = el("chat-channel"), targetSelect = el("chat-target");
+  const filterButton = el("chat-filter-toggle"), filterMenu = el("chat-filter-menu");
+  const filterChannels = ["public", "coalition", "private"];
+  const filterLabels = {public:"公开", coalition:"阵营", private:"私聊"};
+  let displayChannels = new Set(filterChannels);
+  try {
+    const saved = JSON.parse(localStorage.getItem("dcsmap.chatFilters"));
+    if (Array.isArray(saved) && saved.every(value => filterChannels.includes(value))) displayChannels = new Set(saved);
+  } catch {}
+  // Unknown channels remain visible by default; never guess their coalition or privacy.
+  const visibleMessage = message => filterChannels.includes(message.channel)
+    ? displayChannels.has(message.channel) : displayChannels.size === filterChannels.length;
+  function showFilters(open) {
+    filterMenu.hidden = !open;
+    filterButton.setAttribute("aria-expanded", String(open));
+  }
+  filterButton.addEventListener("click", () => showFilters(filterMenu.hidden));
+  document.addEventListener("click", event => {if (!el("chat-filter-group").contains(event.target)) showFilters(false);});
+  for (const channel of filterChannels) {
+    const checkbox = el("chat-filter-" + channel);
+    checkbox.checked = displayChannels.has(channel);
+    checkbox.addEventListener("change", () => {
+      if (checkbox.checked) displayChannels.add(channel); else displayChannels.delete(channel);
+      try {localStorage.setItem("dcsmap.chatFilters", JSON.stringify([...displayChannels]));} catch {}
+      const available = ready;
+      if (lastState) render(lastState);
+      if (!available) {ready = false; el("chat-state").textContent = t("聊天服务暂不可用"); controls();}
+    });
+  }
   let token = "", ready = false, busy = false, pending = null, cooldown = 0, signature = "";
   let sendInterval = 1;
   const validInterval = value => Number.isInteger(value) && value >= 1 && value <= 300;
@@ -53,12 +81,17 @@
   channelSelect.addEventListener("change", () => {targetSignature = ""; targetSelect.value = ""; targets();});
   targetSelect.addEventListener("change", controls);
   function toggle(open) {
+    if (!open) showFilters(false);
     panel.hidden = !open; button.setAttribute("aria-expanded", String(open));
     if (open) {unread = 0; el("chat-unread").hidden = true; list.scrollTop = list.scrollHeight; input.focus();}
   }
   button.onclick = () => toggle(panel.hidden);
   el("chat-close").onclick = () => toggle(false);
-  panel.addEventListener("keydown", event => {if (event.key === "Escape") {toggle(false); button.focus();}});
+  panel.addEventListener("keydown", event => {
+    if (event.key !== "Escape") return;
+    if (!filterMenu.hidden) {showFilters(false); filterButton.focus();}
+    else {toggle(false); button.focus();}
+  });
   function render(state) {
     lastState = state; token = state.token; ready = state.ready;
     if (validInterval(state.sendInterval)) sendInterval = state.sendInterval;
@@ -70,15 +103,17 @@
     }) : t("在线名单暂不可用");
     if (session !== state.session) {session = state.session; seen = new Set(); initialized = false; signature = "";}
     const messages = state.messages || [], added = messages.filter(message => !seen.has(message.id));
-    if (initialized && panel.hidden && added.length) {
-      unread += added.length; el("chat-unread").textContent = unread > 99 ? "99+" : String(unread); el("chat-unread").hidden = false;
+    const visibleAdded = added.filter(visibleMessage);
+    if (initialized && panel.hidden && visibleAdded.length) {
+      unread += visibleAdded.length; el("chat-unread").textContent = unread > 99 ? "99+" : String(unread); el("chat-unread").hidden = false;
     }
     seen = new Set(messages.map(message => message.id)); initialized = true;
-    const nextSignature = i18n.language + "|" + session + "|" + messages.map(message => message.id).join("|");
+    const visible = messages.filter(visibleMessage);
+    const nextSignature = [...displayChannels].sort().join(",") + "|" + i18n.language + "|" + session + "|" + messages.map(message => message.id).join("|");
     if (signature !== nextSignature) {
       const oldTop = list.scrollTop;
       const atBottom = el("chat-autoscroll").checked && list.scrollHeight - oldTop - list.clientHeight < 60;
-      const nodes = messages.map(message => {
+      const nodes = visible.map(message => {
         const row = document.createElement("li"); row.className = message.source === "web" ? "chat-web" : "";
         const heading = document.createElement("div"); heading.className = "chat-meta";
         const time = document.createElement("time"); time.textContent = clock.format(new Date(message.timestamp * 1000));
@@ -96,8 +131,10 @@
       list.replaceChildren(...nodes); signature = nextSignature;
       list.scrollTop = atBottom ? list.scrollHeight : oldTop;
     }
-    el("chat-empty").hidden = messages.length > 0;
-    el("chat-state").textContent = ready ? t(channelSupport ? "公开 / 阵营 / 私聊 · 最近 200 条" : "公开发送已就绪 · 阵营/私聊发送需重启 DCS 加载新版 Hook") : i18n.apiText(state.reason);
+    el("chat-empty").hidden = visible.length > 0;
+    el("chat-empty").textContent = t(!displayChannels.size ? "请至少选择一种消息类型" : messages.length ? "没有符合筛选条件的消息" : "暂无聊天记录，从加载新版 Hook 后开始记录");
+    const channels = filterChannels.filter(channel => displayChannels.has(channel)).map(channel => t(filterLabels[channel])).join(" / ");
+    el("chat-state").textContent = ready ? (channelSupport ? t("{channels} · 最近 200 条", {channels:channels || t("未选择消息类型")}) : t("公开发送已就绪 · 阵营/私聊发送需重启 DCS 加载新版 Hook")) : i18n.apiText(state.reason);
     if (pending) {
       const ack = (state.results || []).find(result => result.id === pending.id);
       if (ack || messages.some(message => message.requestId === pending.id)) {

@@ -1,5 +1,35 @@
 # 更新记录 / Changelog
 
+## v1.1.1 — 2026-11-23
+
+### 中文
+
+新增与改进：
+- 聊天面板关闭按钮旁新增「显示消息」，可组合勾选公开、阵营和私聊。默认全选，浏览器记住选择；切换语言、刷新数据或重新打开面板时保留筛选。
+- 未读数只统计当前筛选匹配的新消息；提供全不选和无匹配记录的提示，支持点击外部或 Esc 关闭菜单。默认显示频道未知的消息，选择部分频道后隐藏未知频道。
+- 显示筛选不改变发送频道、收件人和草稿，也不删除记录；隐藏消息仍能正常确认发送结果，断线时继续禁止发送。
+- 点击详情中带虚线下划线的高度或速度单位，即可同步切换整张详情的公制/英制，无需新增设置开关。默认使用米、千米/时；英制使用英尺、节。浏览器记住选择，与网页语言独立。
+- 单位切换支持键盘操作和中英文提示，刷新详情后保留单位按钮焦点。只转换详情显示，MGRS、原始遥测、地图视角及筛选不变；固定对象仍不显示速度，缺失数值显示 —，有效零值显示 0。
+- 分发手册采用独立通用模板 `docs/HANDOFF.zh-CN.md`，通过 `release_source(path)` 生成发布目录、ZIP 和公开源码中的同名交接手册。本地手册独立保存，模板缺失时构建失败，不回退复制本地记录。
+
+升级：停止旧地图服务，备份配置后解压覆盖新版，再运行 `打开地图.cmd`；已有网页按 Ctrl+F5。本次功能无需更新实际实例 Hook 或重启 DCS。此前 v1.1.0 的聊天、客户端语言前缀、远程加载优化等功能全部保留；详细历史见下方更新记录。
+
+验证：浏览器实际执行单位换算、整卡切换、记忆、中英文、焦点、固定对象及缺失/零值测试；聊天组合筛选、未知/空状态、存储禁用、未读数、回执、断线禁发和草稿/收件人保留检查；JavaScript 语法、打包模板隔离和源码/发布目录/ZIP 一致性校验。
+
+### English
+
+Added and improved:
+- Added Show messages beside the chat Close button to select any combination of Public, Coalition and Private. All are selected by default; browser preferences survive language switches, polling and reopening the panel.
+- Unread counts include only new matching messages. Empty selections and unmatched records have explicit feedback; click outside or press Escape to close the menu. Unknown channels are visible by default and hidden when selecting only some channels.
+- Display filters retain send channel, recipient, draft and records. Hidden messages still confirm queued requests, and sending remains disabled after connection loss.
+- Click a dotted-underlined altitude or speed unit to switch the whole detail card between metric and imperial without a settings toggle. Metric metres and km/h are now the default; imperial uses feet and aviation knots. The browser remembers the choice independently of interface language.
+- Unit controls support the keyboard, bilingual hints and focus retention after detail updates. Only detail formatting changes: raw telemetry, MGRS, map view and filters are retained. Fixed objects still omit speed, missing values display — and valid zero values remain 0.
+- Distributions use the separate generic `docs/HANDOFF.zh-CN.md` template. `release_source(path)` supplies the root handoff for release folders, ZIPs and public source exports. Local maintenance notes remain separate; a missing template fails the build without falling back to local records.
+
+Upgrade: stop the old map service, back up configuration, extract the new package and run `打开地图.cmd` (Open map); press Ctrl+F5 in existing browsers. These changes require no installed Hook update or DCS restart. All v1.1.0 chat, client-language prefix and remote-loading features remain available; complete earlier notes are retained below.
+
+Validation: real-browser conversions, whole-card switching, persistence, locale, focus, fixed objects and missing/zero values; chat filter combinations, unknown/empty states, blocked storage, unread counts, acknowledgments, offline sending and draft/recipient retention; JavaScript syntax, template isolation and source/release/ZIP consistency checks.
+
 ## V.1.1.0 — 2026-11-22
 
 ### 中文

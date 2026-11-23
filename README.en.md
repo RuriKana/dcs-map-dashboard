@@ -1,8 +1,8 @@
 # DCS Map Dashboard
 
-Current version: **V.1.1.0** · [Bilingual changelog](CHANGELOG.md)
+Current version: **v1.1.1** · [Bilingual changelog](CHANGELOG.md)
 
-This release includes server chat and channel targeting, Chinese/English UI, coalition detection and Windows chat fixes, and an icon reference. This replacement also improves remote loading, follows each DCS client’s language for message prefixes and uses SAMPLE_INTERVAL for send cooldowns. V.1.1.0 now contains the current build; see the changelog for all original and added features.
+This update adds Public/Coalition/Private chat display filters, clickable metric/imperial detail units and a separate generic handoff template. All v1.1.0 features remain available; see the changelog for complete notes.
 
 [简体中文](README.md) | **English**
 
@@ -156,3 +156,9 @@ Concurrent map viewers share an encoded response for at most 200 ms, invalidated
 The browser preconnects to the existing tile providers and requests the visible center first. Terrain tiles not loaded within five seconds fall back to the corresponding road tiles. Offscreen requests and fallback timers are cleaned up. There is no bulk prefetch or offline tile download. The chosen Terrain / Roads / Offline coast mode is stored per browser as dcsmap.basemap. If external tiles are slow, choose Roads or Offline coast. Actual speed still depends on server upload capacity, viewer connectivity and tile services.
 
 Restart the map web service and refresh browsers after updating; this optimization does not require restarting DCS. Control/chat permissions are unchanged. Packages include map_transport.py and web/icons/missile.webp.
+
+
+Chat display filters: Show messages beside Close independently selects Public, Coalition and Private. All are selected by default and the browser remembers the selection. Filters affect displayed records only, retaining send channel, recipients and history. Unread counts include only new matching messages. Empty selections and unmatched records have explicit feedback. Unknown channels are shown by default and hidden when a subset is selected. Click outside or press Escape to close the filter menu.
+
+
+Detail units: click the dotted-underlined altitude or speed unit to switch the whole detail card. Metric (metres, km/h) is the default; imperial uses feet and aviation knots. The browser remembers this preference independently of UI language. Only detail formatting changes: telemetry, MGRS coordinates, map view and filters are retained. Fixed objects still omit speed; missing values display — rather than zero.

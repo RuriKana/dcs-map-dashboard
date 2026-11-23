@@ -8,7 +8,7 @@ This is a generic guide. Keep actual deployment paths, credentials and operating
 
 `DCSMapTelemetry.lua` samples the DCS mission environment and network roster, writes rotating snapshots into the selected profile's Logs, and supplies pause/loading/stopped markers. `dashboard.py` parses those files, associates the mission, prepares projections and serves `/api/map` plus static resources. `web/map.js` polls the API and renders SVG objects; `map.css` and `index.html` define presentation.
 
-Map snapshots use `DCSMapSnapshotV2.1` / `.2` with a `DCSMAP3` header, tab-separated fields, percent-escaped text and a final `DONE` line. The reader also accepts older formats. Object kinds include A airfield, P player, F aircraft, H helicopter, G ground, S ship, T train, O static, M mark and W weapon. R runway and K parking rows have separate layouts. Coalitions are 0 neutral, 1 red and 2 blue. Positions and altitude use metres; speed is m/s and converted to knots in the browser.
+Map snapshots use `DCSMapSnapshotV2.1` / `.2` with a `DCSMAP3` header, tab-separated fields, percent-escaped text and a final `DONE` line. The reader also accepts older formats. Object kinds include A airfield, P player, F aircraft, H helicopter, G ground, S ship, T train, O static, M mark and W weapon. R runway and K parking rows have separate layouts. Coalitions are 0 neutral, 1 red and 2 blue. Positions and altitude use metres; speed is m/s, displayed in km/h by default in details or knots after switching to imperial.
 
 Roster files are `DCSMapRoster.1` / `.2`, with `DCSROSTER2`, timestamp, sequence, state, player name, type and optional unit ID. Keep older reader compatibility when changing writers. Temporary snapshots are read back and checked before alternating final slots are published.
 
@@ -59,3 +59,16 @@ Concurrent map viewers share an encoded response for at most 200 ms, invalidated
 The browser preconnects to the existing tile providers and requests the visible center first. Terrain tiles not loaded within five seconds fall back to the corresponding road tiles. Offscreen requests and fallback timers are cleaned up. There is no bulk prefetch or offline tile download. The chosen Terrain / Roads / Offline coast mode is stored per browser as dcsmap.basemap. If external tiles are slow, choose Roads or Offline coast. Actual speed still depends on server upload capacity, viewer connectivity and tile services.
 
 Restart the map web service and refresh browsers after updating; this optimization does not require restarting DCS. Control/chat permissions are unchanged. Packages include map_transport.py and web/icons/missile.webp.
+
+
+## Generic handoff in distribution packages
+
+Maintain the distributable Chinese handoff in `docs/HANDOFF.zh-CN.md`. The builder's `release_source(path)` maps the root `DCS网页地图交接手册.md` output to that template. The source-root handoff is local maintenance material: leave it unchanged and exclude it from distributions and public source exports. A missing template fails the build without falling back to the local handoff.
+
+Verify both the released root handoff and its ZIP entry against the generic template. Other managed files are compared with the inputs returned by `release_source(path)`. Use that mapping for public source exports too, and retain the template for future builds. Documentation-only changes require no service or DCS restart.
+
+
+Chat display filters: Show messages beside Close independently selects Public, Coalition and Private. All are selected by default and the browser remembers the selection. Filters affect displayed records only, retaining send channel, recipients and history. Unread counts include only new matching messages. Empty selections and unmatched records have explicit feedback. Unknown channels are shown by default and hidden when a subset is selected. Click outside or press Escape to close the filter menu.
+
+
+Detail units: click the dotted-underlined altitude or speed unit to switch the whole detail card. Metric (metres, km/h) is the default; imperial uses feet and aviation knots. The browser remembers this preference independently of UI language. Only detail formatting changes: telemetry, MGRS coordinates, map view and filters are retained. Fixed objects still omit speed; missing values display — rather than zero.

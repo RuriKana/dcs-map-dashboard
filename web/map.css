@@ -289,3 +289,29 @@ html[lang="en"] #chat-channel { flex-basis: 124px; }
 @media (max-width: 525px) { #language-switch { width: 94px; min-height: 35px; } }
 
 #chat-target-hint { margin: 0; font-size: .75rem; color: var(--sand); overflow-wrap: anywhere; }
+
+/* Message display filters are independent of the send channel. */
+.chat-panel .panel-heading { align-items: center; gap: 8px; flex: none; }
+.chat-panel h2 { white-space: nowrap; }
+.chat-heading-actions { display: flex; align-items: center; gap: 7px; }
+.chat-filter-group { position: relative; }
+.chat-heading-actions button { min-height: 32px; font-size: .75rem; white-space: nowrap; }
+#chat-close { width: 34px; padding: 4px; font-size: 1.1rem; }
+#chat-filter-toggle { display: flex; align-items: center; gap: 12px; }
+#chat-filter-toggle[aria-expanded="true"] { border-color: var(--green); background: #213b49; }
+.chat-filter-menu { position: absolute; z-index: 5; top: calc(100% + 7px); right: 0; width: 176px; padding: 7px; background: #1b303d; border: 1px solid #466372; border-radius: 7px; box-shadow: 0 8px 24px #0006; }
+.chat-filter-title { display: flex; align-items: center; justify-content: space-between; padding: 6px 7px 9px; margin-bottom: 4px; border-bottom: 1px solid #38525f; font-size: .75rem; }
+.chat-filter-title span { font-size: .6875rem; }
+.chat-filter-menu label { display: flex; align-items: center; gap: 8px; padding: 9px 7px; font-size: .8125rem; cursor: pointer; }
+.chat-filter-menu label:hover { background: #294350; border-radius: 4px; }
+.chat-filter-menu input { width: 14px; height: 14px; margin: 0; accent-color: var(--green); }
+.chat-filter-dot { flex: none; width: 6px; height: 6px; border-radius: 50%; }
+.chat-filter-dot.public { background: var(--green); }
+.chat-filter-dot.coalition { background: var(--sand); }
+.chat-filter-dot.private { background: #c3a1f6; }
+html[lang="en"] .chat-filter-menu { width: 200px; }
+@media (max-width: 380px) { .chat-panel .panel-heading { gap: 4px; } .chat-heading-actions { gap: 4px; } #chat-filter-toggle { padding-inline: 7px; gap: 6px; } }
+
+/* Inline units switch the detail card without adding a settings control. */
+#selection .unit-toggle { padding: 0 2px; border: 0; background: transparent; color: var(--green); font: inherit; line-height: inherit; text-decoration: underline dotted; text-underline-offset: 4px; cursor: pointer; }
+#selection .unit-toggle:hover, #selection .unit-toggle:focus-visible { color: #baf5de; background: #244b4c; }

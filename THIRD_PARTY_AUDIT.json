@@ -311,7 +311,7 @@
     }
   ],
   "privacy_review": {
-    "date": "2026-11-22",
+    "date": "2026-11-23",
     "scope": "Explicit source and release file allowlists; generic documentation and synthetic screenshots",
     "excluded": [
       "DCS profiles",
@@ -325,6 +325,6 @@
     ],
     "handoff_manual": "Rewritten as a generic deployment and maintenance guide",
     "note": "Privacy review does not change third-party ownership or resolve historical source-record gaps.",
-    "release_version": "V.1.1.0"
+    "release_version": "v1.1.1"
   }
 }

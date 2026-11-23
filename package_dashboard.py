@@ -14,6 +14,17 @@ PYTHON_PACKAGE = PROJECT / "runtime" / "python-3.10.11-embed-amd64.zip"
 PYTHON_PACKAGE_SHA256 = "608619f8619075629c9c69f361352a0da6ed7e62f83a0e19c63e0ea32eb7629d"
 PYTHON_DIRECTORY = Path("python310")
 
+# The local root handoff may contain private deployment notes. Never package it.
+RELEASE_SOURCE_OVERRIDES = {
+    "DCS网页地图交接手册.md": "docs/HANDOFF.zh-CN.md",
+}
+
+
+def release_source(path):
+    """Return the reviewed source for an output path, including public overrides."""
+    return PROJECT / RELEASE_SOURCE_OVERRIDES.get(Path(path).as_posix(), path)
+
+
 RELEASE_FILES = (
     "dashboard.py",
     "chat.py",
@@ -26,6 +37,7 @@ RELEASE_FILES = (
     "CHANGELOG.md",
     "README.en.md",
     "docs/MAINTENANCE.en.md",
+    "docs/HANDOFF.zh-CN.md",
     "docs/PRIVACY.md",
     "docs/THIRD_PARTY.en.md",
     "docs/images/server-paused.jpg",
@@ -77,7 +89,7 @@ def package(destination):
         for path in app_paths:
             target = staging / path
             target.parent.mkdir(parents=True, exist_ok=True)
-            copyfile(PROJECT / path, target)
+            copyfile(release_source(path), target)
         archive = staging / ARCHIVE
         with ZipFile(archive, "w", ZIP_DEFLATED, compresslevel=6) as bundle:
             for path in paths:

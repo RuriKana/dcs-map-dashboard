@@ -84,7 +84,20 @@
       <label class="faction"><i class="dot neutral" aria-hidden="true"></i>中立<input type="checkbox" data-faction="0" checked></label>
     </section>
     <section id="chat-panel" class="chat-panel" aria-labelledby="chat-heading" hidden>
-      <div class="panel-heading"><h2 id="chat-heading">服务器聊天</h2><button id="chat-close" type="button" aria-label="关闭聊天">×</button></div>
+      <div class="panel-heading"><h2 id="chat-heading">服务器聊天</h2>
+        <div class="chat-heading-actions">
+          <div id="chat-filter-group" class="chat-filter-group">
+            <button id="chat-filter-toggle" type="button" aria-expanded="false" aria-controls="chat-filter-menu">显示消息 <span aria-hidden="true">▾</span></button>
+            <div id="chat-filter-menu" class="chat-filter-menu" role="group" aria-label="显示消息" hidden>
+              <div class="chat-filter-title"><strong>显示消息</strong><span>可多选</span></div>
+              <label><input id="chat-filter-public" type="checkbox" checked><i class="chat-filter-dot public" aria-hidden="true"></i><span>公开消息</span></label>
+              <label><input id="chat-filter-coalition" type="checkbox" checked><i class="chat-filter-dot coalition" aria-hidden="true"></i><span>阵营消息</span></label>
+              <label><input id="chat-filter-private" type="checkbox" checked><i class="chat-filter-dot private" aria-hidden="true"></i><span>私聊消息</span></label>
+            </div>
+          </div>
+          <button id="chat-close" type="button" aria-label="关闭聊天">×</button>
+        </div>
+      </div>
       <p id="chat-members"></p>
       <p id="chat-state">正在连接聊天…</p>
       <ol id="chat-list" aria-label="聊天记录"></ol>
@@ -110,7 +123,7 @@
     </section>
     <div id="selection" hidden></div>
     <div id="attribution">
-      <span id="app-version">V.1.1.0</span>
+      <span id="app-version">v1.1.1</span>
       <a id="street-credit" href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a>
       <a id="topo-credit" href="https://opentopomap.org">OpenTopoMap</a>
       <a href="https://www.naturalearthdata.com">Natural Earth</a>
