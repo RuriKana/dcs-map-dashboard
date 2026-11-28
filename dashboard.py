@@ -1,4 +1,5 @@
 from functools import lru_cache
+from hashlib import sha256
 from http.client import HTTPConnection, HTTPException
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -23,20 +24,21 @@ PROJECT = Path(__file__).resolve().parent
 # The official embeddable Python isolates sys.path from the script directory.
 sys.path.insert(0, str(PROJECT))
 from chat import ChatBridge, ChatError
+from combat import EVENT_LIMIT, combat_events, parse_combat_record
 from map_transport import Resource, MapResponseCache, accepts, file_resource, html_resource, immutable_query, etag_matches
 PROFILE = Path.home() / "Saved Games" / "DCS.dcs_serverrelease"
 WEB = PROJECT / "web"
 DEFAULT_WEB_PORT = 9088
 WEB_PORT_SETTING = re.compile(r"^[ \t]*--[ \t]*WEB_PORT[ \t]*=[ \t]*(.*)$", re.MULTILINE)
-DEFAULT_INTERVALS = {"SAMPLE_INTERVAL": 1, "AI_REFRESH_INTERVAL": 1, "WEB_REFRESH_INTERVAL": 1}
+DEFAULT_INTERVALS = {"SAMPLE_INTERVAL": 1, "WEB_REFRESH_INTERVAL": 1}
 REFRESH_INTERVALS = DEFAULT_INTERVALS.copy()
-INTERVAL_SETTING = re.compile(r"^[ \t]*local[ \t]+(SAMPLE_INTERVAL|AI_REFRESH_INTERVAL|WEB_REFRESH_INTERVAL)[ \t]*=[ \t]*([^\r\n]*)$", re.MULTILINE)
+INTERVAL_SETTING = re.compile(r"^[ \t]*local[ \t]+(SAMPLE_INTERVAL|WEB_REFRESH_INTERVAL)[ \t]*=[ \t]*([^\r\n]*)$", re.MULTILINE)
 FIELD = re.compile(r'^\s*\["([A-Za-z_]+)"\]\s*=\s*(.+?)\s*,?\s*$')
 OPEN = re.compile(r'^\s*\[(?:"([^"]+)"|(\d+))\]\s*=\s*(\{)?\s*$')
 CLOSE = re.compile(r'^\s*\},?(?:\s*--.*)?$')
 LOADED = re.compile(r'ASYNCNET .*?Loading mission:\s*"([^"]+\.miz)"', re.I)
 SERVER_NAME = re.compile(r'^\s*\["name"\]\s*=\s*("(?:[^"\\]|\\.)*")', re.M)
-MAP_ICON = re.compile(r"/icons/((?:P910[0-9]{5}|missile)\.png)")
+MAP_ICON = re.compile(r"/icons/([A-Za-z0-9_-]+\.png)")
 _PROCESS_PROBE_LOCK = threading.Lock()
 _PROCESS_PROBE_CACHE = (0.0, None, None)
 _LOG_PAUSE_LOCK = threading.Lock()
@@ -124,8 +126,15 @@ def mgrs_from_map(north, east):
     return f"{zone:02d}{band} {column}{row} {int(easting) % 100000:05d} {int(northing) % 100000:05d}"
 
 
+def map_position(item, terrain, suffix=""):
+    lat, lon = item.get("latitude"+suffix), item.get("longitude"+suffix)
+    if isinstance(lat, (int,float)) and isinstance(lon, (int,float)) and -85 <= lat <= 85 and -180 <= lon <= 180:
+        return EARTH*math.asinh(math.tan(math.radians(lat))), EARTH*math.radians(lon)
+    return georeference(item["x"+suffix], item["z"+suffix], terrain)
+
+
 def located(item, terrain):
-    north, east = georeference(item["x"], item["z"], terrain)
+    north, east = map_position(item, terrain)
     result = {**item, "north": north, "east": east}
     if not item.get("mgrs") and terrain in PROJECTIONS and "radius" not in item and "x2" not in item:
         result["mgrs"] = mgrs_from_map(north, east)
@@ -141,7 +150,19 @@ def located(item, terrain):
     return result
 
 
-def apron_shapes(parking):
+def convex_hull(points):
+    points = sorted(set(map(tuple,points)))
+    if len(points) <= 1: return points
+    def cross(o,a,b): return (a[0]-o[0])*(b[1]-o[1])-(a[1]-o[1])*(b[0]-o[0])
+    lower, upper = [], []
+    for chain, sequence in ((lower,points),(upper,reversed(points))):
+        for p in sequence:
+            while len(chain)>=2 and cross(chain[-2],chain[-1],p)<=0: chain.pop()
+            chain.append(p)
+    return lower[:-1]+upper[:-1]
+
+
+def apron_shapes(parking, terrain):
     groups = {}
     for spot in parking:
         groups.setdefault(spot["baseId"], []).append(spot)
@@ -159,7 +180,12 @@ def apron_shapes(parking):
                     pending.remove(j)
                 i += 1
             points = [spots[j] for j in cluster]
-            result.append({"baseId": base, "points": [[p["x"],p["z"]] for p in points]})
+            outline = []
+            for p in points:
+                north, east = map_position(p, terrain)
+                pad = 12 / math.cos(math.atan(math.sinh(north/EARTH))) if terrain in PROJECTIONS or "latitude" in p else 12
+                outline.extend((north+dx*pad,east+dz*pad) for dx,dz in ((-1,-1),(-1,1),(1,1),(1,-1)))
+            result.append({"baseId": base, "points": convex_hull(outline), "approximate": True})
     return result
 
 
@@ -216,9 +242,18 @@ def server_name():
     return "DCS 服务器"
 
 
+def bullseye_record(side, x, z, **coordinates):
+    return {
+        "id": f"B{side}", "kind": "B", "side": side,
+        "name": "红方靶眼" if side == 1 else "蓝方靶眼", "type": "靶眼",
+        "x": x, "z": z, "nativeKey": "P0091000347", **coordinates,
+    }
+
+
 @lru_cache(maxsize=6)
 def mission_data(path, modified):
-    zones, slots, units, ownership = [], {}, [], {}
+    zones, slots, units, ownership, bullseyes = [], {}, [], {}, {}
+    mission_unit_names = {}
     theatre = ""
     group_units = {}
     with ZipFile(path) as archive:
@@ -227,7 +262,7 @@ def mission_data(path, modified):
             raise ValueError("任务文件过大")
         with archive.open(meta) as file:
             keep = {"theatre", "x", "y", "name", "radius", "zoneId", "skill", "hidden",
-                    "type", "heading", "lateActivation", "start_time"}
+                    "type", "heading", "lateActivation", "start_time", "category", "canCargo", "couldCargo", "unitId"}
             for route, fields in lua_tables(file, "mission", keep):
                 if len(route) == 1:
                     theatre = fields.get("theatre")
@@ -245,6 +280,7 @@ def mission_data(path, modified):
                     side = 2 if "blue" in route else 1 if "red" in route else 0
                     for unit in entries:
                         x, y = unit["x"], unit["y"]
+                        unit_kind = "C" if kind == "O" and (unit.get("category") in ("Cargo","Cargos") or unit.get("canCargo") is True or unit.get("couldCargo") is True or unit.get("type") in CARGO_TYPES) else kind
                         if unit.get("skill") in ("Client", "Player"):
                             point = (round(x / 600), round(y / 600), side)
                             if point not in slots:
@@ -252,15 +288,32 @@ def mission_data(path, modified):
                                                 "x": x, "z": y, "side": side, "count": 0}
                             slots[point]["count"] += 1
                         elif unit.get("lateActivation") is not True:
-                            units.append({"id": f"planned-{len(units)}", "kind": kind, "side": side, "x": x, "z": y,
+                            units.append({"id": f"planned-{len(units)}", "kind": unit_kind, "side": side, "x": x, "z": y,
                                           "name": unit.get("name") or "开局单位", "type": unit.get("type") or "",
                                           "heading": math.degrees(unit.get("heading") or 0),
                                           "alt": 0, "air": False, "planned": True})
                     continue
+                if (len(route) == 10 and route[1] == "coalition" and route[3] == "country"
+                        and route[-4] == "group" and route[-2] == "units"):
+                    ident, unit_type, name = fields.get("unitId"), fields.get("type"), fields.get("name")
+                    side = {"red": 1, "blue": 2, "neutrals": 0}.get(route[2])
+                    if (side is not None and isinstance(ident, float) and 0 < ident < 1e12 and ident.is_integer()
+                            and isinstance(unit_type, str) and isinstance(name, str) and name):
+                        key = (int(ident), side, unit_type)
+                        # Duplicate IDs for the same type/coalition cannot
+                        # identify a unique mission unit.
+                        if key in mission_unit_names and mission_unit_names[key] != name:
+                            mission_unit_names[key] = ""
+                        else:
+                            mission_unit_names[key] = name
                 x, y = fields.get("x"), fields.get("y")
                 if not isinstance(x, float) or not isinstance(y, float):
                     continue
-                if route[-2] == "units" and len(route) >= 5 and route[-4] == "group":
+                if len(route) == 4 and route[1] == "coalition" and route[3] == "bullseye":
+                    side = {"red": 1, "blue": 2}.get(route[2])
+                    if side is not None and abs(x) < 1e9 and abs(y) < 1e9:
+                        bullseyes[side] = bullseye_record(side, x, y)
+                elif route[-2] == "units" and len(route) >= 5 and route[-4] == "group":
                     group_units.setdefault(route[:-2], []).append(fields)
                 elif route[-2] == "zones" and fields.get("zoneId") is not None:
                     radius = fields.get("radius")
@@ -278,7 +331,7 @@ def mission_data(path, modified):
                         ownership[int(route[2])] = side
         except KeyError:
             pass
-    return theatre or "未知", zones, list(slots.values()), units, ownership
+    return theatre or "未知", zones, list(slots.values()), units, ownership, bullseyes, mission_unit_names
 
 
 def lua_tables(file, root, fields_to_keep):
@@ -342,10 +395,19 @@ def read_snapshot(path):
     if epoch > time.time() + 10:
         return None
     output = {"at": epoch, "missionPath": unquote(header[2]), "terrain": unquote(header[3]),
-              "airbases": [], "players": [], "units": [], "runways": [], "parking": [],
+              "airbases": [], "players": [], "units": [], "runways": [], "parking": [], "bullseyes": {},
               "schema": header[0], "stopped": False}
+    combat_rows = []
+    combat_ready = False
     for line in lines[1:-1]:
         cols = line.split("\t")
+        if cols == ["COMBAT_READY"]:
+            combat_ready = True
+            continue
+        if cols[0] == "COMBAT":
+            if len(combat_rows) < EVENT_LIMIT and (event := parse_combat_record(cols, epoch)):
+                combat_rows.append(event)
+            continue
         if cols == ["STOPPED"]:
             output["stopped"] = True
             continue
@@ -370,29 +432,53 @@ def read_snapshot(path):
             output["unitsUnavailable"] = True
             continue
         kind = cols[0]
-        if kind == "R" and len(cols) == 8:
-            _, ident, x, z, x2, z2, width, name = cols
+        if kind == "ICON_CHECK" and len(cols) == 3:
+            output["iconMissionAudit"] = {"types":int(cols[1]), "unresolved":[unquote(v) for v in cols[2].split("|") if v]}
+            continue
+        if kind == "R" and len(cols) in (8,12):
+            _, ident, x, z, x2, z2, width, name = cols[:8]
             output["runways"].append({"baseId": "A"+ident, "x": float(x), "z": float(z),
                 "x2": float(x2), "z2": float(z2), "width": float(width), "name": unquote(name)})
+            if len(cols) == 12 and all(cols[i] for i in range(8,12)):
+                output["runways"][-1].update(zip(("latitude","longitude","latitude2","longitude2"), map(float, cols[8:])))
             continue
-        if kind == "K" and len(cols) == 6:
-            _, ident, x, z, name, subtype = cols
+        if kind == "K" and len(cols) in (6,8):
+            _, ident, x, z, name, subtype = cols[:6]
             output["parking"].append({"id": "K"+ident+"-"+name, "baseId": "A"+ident,
                 "x": float(x), "z": float(z), "name": unquote(name), "type": unquote(subtype)})
+            if len(cols) == 8 and cols[6] and cols[7]:
+                output["parking"][-1].update(latitude=float(cols[6]), longitude=float(cols[7]))
             continue
-        if len(cols) not in (9, 10, 12) or kind not in "APFHGSTOMW" or len(kind) != 1:
+        if len(cols) not in (9, 10, 12, 14, 16, 18, 19) or kind not in "APFHGSTOCEMWB" or len(kind) != 1:
             return None
         _, ident, side, x, z, name, subtype, alt, air = cols[:9]
         entity = {"id": kind+ident, "kind": kind, "side": int(side), "x": float(x), "z": float(z),
                   "name": unquote(name), "type": unquote(subtype), "alt": float(alt), "air": air == "1",
                   "heading": float(cols[9]) if len(cols) >= 10 else 0}
-        if len(cols) == 12:
+        if len(cols) >= 12:
             speed = float(cols[10]) if cols[10] else None
             entity["speed"] = speed if speed is not None and 0 <= speed < 1e6 else None
             entity["mgrs"] = cols[11] or None
+        if len(cols) >= 14:
+            entity["iconRole"] = unquote(cols[12])[:64]
+            if kind == "M":
+                entity["author"] = unquote(cols[13])[:2000]
+        if len(cols) >= 16 and cols[14] and cols[15]:
+            entity.update(latitude=float(cols[14]), longitude=float(cols[15]))
+        if len(cols) >= 18:
+            entity["nativeKey"] = unquote(cols[16])[:128]
+            entity["nativeKeySource"] = unquote(cols[17])[:32]
         if not all(abs(entity[k]) < 1e9 for k in ("x", "z", "alt", "heading")):
             return None
+        if kind == "B":
+            side = entity["side"]
+            if side in (1, 2):
+                coordinates = {k: entity[k] for k in ("mgrs", "latitude", "longitude") if k in entity}
+                output["bullseyes"][side] = bullseye_record(side, entity["x"], entity["z"], **coordinates)
+            continue
         output["airbases" if kind == "A" else "players" if kind == "P" else "units"].append(entity)
+    if combat_ready:
+        output["combatEvents"] = combat_rows
     return output
 
 
@@ -408,7 +494,7 @@ def player_roster(allow_stale=False):
             if len(lines) < 2 or lines[-1] != "DONE":
                 continue
             header = lines[0].split("\t")
-            if len(header) != 4 or header[0] not in ("DCSROSTER1", "DCSROSTER2"):
+            if len(header) != 4 or header[0] not in ("DCSROSTER1", "DCSROSTER2", "DCSROSTER3"):
                 continue
             epoch, sequence = int(header[1]), int(header[2])
             if epoch > time.time() + 10:
@@ -416,12 +502,17 @@ def player_roster(allow_stale=False):
             roster = []
             for row in lines[1:-1]:
                 fields = row.split("\t")
-                if len(fields) != (3 if header[0] == "DCSROSTER2" else 2):
+                if len(fields) != ({"DCSROSTER1":2,"DCSROSTER2":3,"DCSROSTER3":5}[header[0]]):
                     raise ValueError("invalid player roster row")
                 name, unit = fields[:2]
                 entry = {"name": unquote(name), "unit": unquote(unit)}
-                if len(fields) == 3 and fields[2]:
+                if len(fields) >= 3 and fields[2]:
                     entry["unitId"] = unquote(fields[2])
+                if len(fields) == 5:
+                    entry["side"] = int(fields[3])
+                    if entry["side"] not in (0,1,2): raise ValueError("invalid roster coalition")
+                    if fields[4] not in ("0","1"): raise ValueError("invalid spectator flag")
+                    entry["spectator"] = fields[4] == "1"
                 roster.append(entry)
             snapshots.append((epoch, stat.st_mtime_ns, sequence, header[3], roster))
         except (OSError, ValueError):
@@ -530,6 +621,38 @@ def log_pause_state(profile):
             return None
 
 
+# Native classification is audited for every current response, including the
+# web service's first response, old telemetry and same-mission restarts.
+NATIVE_ICONS = json.loads((PROJECT / "data/dcs-unit-icons.json").read_text(encoding="utf-8"))
+CARGO_TYPES = frozenset(NATIVE_ICONS.get("cargoTypes", ()))
+
+def audit_native_icons(layers, planned=()):
+    units = [u for name in ("players","units","airbases") for u in layers[name] if u.get("kind") not in ("W","M")]
+    unresolved, sources = set(), {}
+    for unit in units:
+        native = unit.get("nativeKey")
+        if native not in NATIVE_ICONS["classes"]:
+            native = NATIVE_ICONS["types"].get(unit.get("type"))
+            if native: unit["nativeKeySource"] = "reference"
+        cargo = unit.get("kind") == "C" or (unit.get("kind") == "O" and (unit.get("type") in CARGO_TYPES or native in ("P0091000351","P0091000352")))
+        if cargo:
+            unit["kind"] = "C"
+            if not native:
+                native = "P0091000352"
+                unit["nativeKeySource"] = "cargo-class"
+        if not native and unit in layers["airbases"]:
+            native = "P0091000022" if unit.get("type")=="直升机坪" else "AirdromeClassNone"
+            unit["nativeKeySource"] = "airbase-class"
+        if native in NATIVE_ICONS["classes"]:
+            unit["nativeKey"] = native
+            source = unit.get("nativeKeySource") or "runtime"
+            sources[source] = sources.get(source,0)+1
+        else: unresolved.add(unit.get("type", ""))
+    all_types={u.get("type") for u in units} | {u.get("type") for u in planned}
+    unresolved.update(t for t in all_types if t and not NATIVE_ICONS["types"].get(t) and not any(u.get("type")==t and u.get("nativeKey") in NATIVE_ICONS["classes"] for u in units))
+    return {"checked":len(units),"types":len(all_types),"unresolved":sorted(unresolved),"sources":sources}
+
+
 def dashboard():
     samples = []
     for prefix in ("DCSMapSnapshotV2.", "DCSMapSnapshot."):
@@ -549,36 +672,51 @@ def dashboard():
                 and (fresh or (process_running is True and pause_state is True)))
     paused = bool(live and pause_state is True)
     server_running = process_running if process_running is not None else (True if fresh and not snap.get("stopped") else None)
-    mission = resolve_mission(snap["missionPath"]) if live else None
-    mission = mission or latest_mission()
-    terrain, zones, slots, planned, ownership = "未知", [], [], [], {}
+    active_mission = resolve_mission(snap["missionPath"]) if live else None
+    mission = active_mission or latest_mission()
+    terrain, zones, slots, planned, ownership, bullseyes = "未知", [], [], [], {}, {}
+    mission_unit_names = {}
     warning = None
     if mission:
         try:
-            terrain, zones, slots, planned, ownership = mission_data(str(mission), mission.stat().st_mtime_ns)
+            terrain, zones, slots, planned, ownership, bullseyes, mission_unit_names = mission_data(str(mission), mission.stat().st_mtime_ns)
         except (OSError, ValueError, KeyError, RuntimeError) as err:
             warning = "任务配置无法读取：" + type(err).__name__
     terrain = (snap["terrain"] if live else "") or terrain
+    geographic = terrain in PROJECTIONS or bool(live and any(
+        "latitude" in p for p in snap["airbases"] + snap["players"] + snap["units"]))
+    if live:
+        # An unrelated fallback mission or an unsupported projection must not
+        # contribute points to a live geographic map.
+        if active_mission is None or (geographic and terrain not in PROJECTIONS):
+            bullseyes = {}
+        runtime_bullseyes = {side: point for side, point in snap["bullseyes"].items()
+                             if terrain in PROJECTIONS or not geographic or "latitude" in point}
+        bullseyes = {**bullseyes, **runtime_bullseyes}
     live_airbases = snap["airbases"] if live else []
     airbases = live_airbases or preview_airfields(terrain, ownership, planned)
     parking = snap["parking"] if live else []
     runways = snap["runways"] if live else []
     for runway in runways:
-        runway["north2"], runway["east2"] = georeference(runway["x2"], runway["z2"], terrain)
-    aprons = apron_shapes(parking)
-    for apron in aprons:
-        apron["points"] = [georeference(x,z,terrain) for x,z in apron["points"]]
+        runway["north2"], runway["east2"] = map_position(runway, terrain, "2")
+    aprons = apron_shapes(parking, terrain)
     layers = {"zones": zones, "slots": slots, "players": snap["players"] if live else [],
               "units": snap["units"] if live else planned, "airbases": airbases,
-              "runways": runways, "parking": parking}
-    return {"serverName": server_name(), "playerRoster": player_roster(allow_stale=paused) if server_running is not False else None,
+              "runways": runways, "parking": parking, "bullseyes": list(bullseyes.values())}
+    icon_audit = audit_native_icons(layers, planned)
+    if live and snap.get("iconMissionAudit"): icon_audit["mission"]=snap["iconMissionAudit"]
+    # A preview mission may differ from the active mission; only the
+    # active mission can resolve names by mission unit ID.
+    event_names = mission_unit_names if active_mission is not None else None
+    return {"combatEvents": combat_events(PROFILE, snap, event_names) if live else None,
+            "iconAudit":icon_audit,"serverName": server_name(), "playerRoster": player_roster(allow_stale=paused) if server_running is not False else None,
             "serverRunning": server_running, "paused": paused,
             "pauseSource": "snapshot" if snap and snap.get("pauseKnown") else "log" if pause_state is not None else None,
             "loading": bool(process_running is not False and fresh and snap.get("loading")),
             "missionStopped": bool(snap and snap.get("stopped")),
             "refreshInterval": REFRESH_INTERVALS["WEB_REFRESH_INTERVAL"],
             "live": live, "expanded": bool(live and snap["schema"] in ("DCSMAP2", "DCSMAP3")),
-            "geographic": terrain in PROJECTIONS, "timestamp": snap["at"] if snap else None,
+            "geographic": geographic, "timestamp": snap["at"] if snap else None,
             "mission": mission.stem if mission else "未找到任务", "terrain": terrain, "warning": warning,
             "aprons": aprons, "airbasesFromMission": not live_airbases and bool(airbases),
             **{k: [located(v, terrain) for v in items] for k,items in layers.items()},
@@ -639,7 +777,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.close_connection:
             self.send_header("Connection", "close")
         self.send_header("X-Content-Type-Options", "nosniff")
-        self.send_header("Content-Security-Policy", "default-src 'self'; connect-src 'self' https://tile.openstreetmap.org https://a.tile.opentopomap.org; img-src 'self' https://tile.openstreetmap.org https://a.tile.opentopomap.org; object-src 'none'; frame-ancestors 'none'")
+        self.send_header("Content-Security-Policy", "default-src 'self'; connect-src 'self' https://tile.openstreetmap.org https://a.tile.opentopomap.org https://maps.dcsolympus.com; img-src 'self' data: blob: https://tile.openstreetmap.org https://a.tile.opentopomap.org https://maps.dcsolympus.com; worker-src 'self' blob:; object-src 'none'; frame-ancestors 'none'")
         self.end_headers()
         if not not_modified:
             self.wfile.write(body)
@@ -720,8 +858,8 @@ class Handler(BaseHTTPRequestHandler):
             return
         url = urlsplit(self.path)
         entry = {"/": ("index.html", "text/html"), "/map.css": ("map.css", "text/css"),
-                 "/map.js": ("map.js", "text/javascript"), "/chat.js": ("chat.js", "text/javascript"),
-                 "/i18n.js": ("i18n.js", "text/javascript"), "/land.geojson": ("land.geojson", "application/geo+json")}.get(url.path)
+                 "/unit-icons.js": ("unit-icons.js", "text/javascript"), "/map.js": ("map.js", "text/javascript"), "/chat.js": ("chat.js", "text/javascript"),
+                 "/i18n.js": ("i18n.js", "text/javascript"), "/replay.js": ("replay.js", "text/javascript"), "/replay-media.js": ("replay-media.js", "text/javascript"), "/replay-viewer.js": ("replay-viewer.js", "text/javascript"), "/land.geojson": ("land.geojson", "application/geo+json")}.get(url.path)
         vary_accept = False
         if icon := MAP_ICON.fullmatch(url.path):
             entry = ("icons/" + icon[1], "image/png")

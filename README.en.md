@@ -1,8 +1,8 @@
 # DCS Map Dashboard
 
-Current version: **v1.1.1** · [Bilingual changelog](CHANGELOG.md)
+Current version: **v1.2.0** · [Bilingual changelog](CHANGELOG.md)
 
-This update adds Public/Coalition/Private chat display filters, clickable metric/imperial detail units and a separate generic handoff template. All v1.1.0 features remain available; see the changelog for complete notes.
+This update adds browser-local recording and replay, a combat event feed, Bullseye, Cargo, Animals and Smoke layers, and unit information filters. The Olympus source is the default basemap and supports nearby tile preloading and retries. Land airfield and helipad icons have separate toggles.
 
 [简体中文](README.md) | **English**
 
@@ -18,7 +18,8 @@ Screenshots use a demo mission and fictional names without private server or pla
 
 - Player roster, click-to-locate, object search, layer and coalition filters.
 - Aircraft, helicopters, vehicles, trains, ships, airfields, parking, static objects, map marks and weapons.
-- Terrain, road and offline coast basemaps, runway details and MGRS coordinates.
+- Olympus source and offline coast basemaps. Older replays retain their recorded basemaps.
+- Separate airfield and helipad icon toggles, runway and parking details, and MGRS coordinates.
 - Speed in knots for moving objects; no speed for fixed objects. Missile symbols rotate with flight direction.
 - Paused, DCS-not-running, loading and stale telemetry states; initial mission previews when live data is unavailable.
 - Background startup closes the launcher window. A separate script stops only the map service.
@@ -50,12 +51,11 @@ Edit the top of the selected profile's `Scripts\Hooks\DCSMapTelemetry.lua`:
 
 ```lua
 -- WEB_PORT = 9088
-local SAMPLE_INTERVAL = 1 -- Player positions, roster, airfields, marks and weapons; seconds
-local AI_REFRESH_INTERVAL = 1 -- AI units and static objects; seconds
+local SAMPLE_INTERVAL = 1 -- Player positions, roster, airfields, marks, weapons, AI units and static objects (seconds)
 local WEB_REFRESH_INTERVAL = 1 -- Browser polling delay; seconds
 ```
 
-Keep variable names and the `--` before the port. Ports range from 1 to 65535; intervals are integer seconds from 1 to 300, defaulting to 1. AI updates are checked during sampling and cannot run faster than the sampling interval. Airfield geometry has a separate 180-second cache. Restart DCS and the map after changing sampling or AI intervals. Port or web interval changes only require restarting the map service; press Ctrl+F5 in browsers. Stop the old service before changing ports.
+Keep variable names and the `--` before the port. Ports range from 1 to 65535; intervals are integer seconds from 1 to 300, defaulting to 1. AI units and static objects are updated each sample. Airfield geometry has a separate 180-second cache. Restart DCS and the map after changing SAMPLE_INTERVAL. Port or web interval changes only require restarting the map service; press Ctrl+F5 in browsers. Stop the old service before changing ports.
 
 `--profile` selects missions, logs, server settings and Hook configuration. Install the Hook in each profile and use different web ports:
 
@@ -118,7 +118,7 @@ The default output is `DCSMap-release` beside the source directory, including ru
 
 ## Sources and licensing
 
-Online basemaps use OpenStreetMap / OpenTopoMap. Existing records attribute offline coast data to Natural Earth. Preview airfields and projections reference pydcs. Unit symbols originate from DCS Russian assets; the missile icon was generated for this project. Preserve third-party attribution and licenses: [English notices](docs/THIRD_PARTY.en.md), [Chinese notices](THIRD_PARTY_NOTICES.txt), [audit](THIRD_PARTY_AUDIT.json), and `licenses/`.
+The online basemap uses DCS Olympus. Older replays can also use OpenStreetMap and OpenTopoMap. Existing records attribute offline coast data to Natural Earth. Preview airfields and projections reference pydcs. Unit symbols originate from DCS Russian assets. The missile icon was generated for this project. See the [English notices](docs/THIRD_PARTY.en.md), [Chinese notices](THIRD_PARTY_NOTICES.txt), [audit](THIRD_PARTY_AUDIT.json), and `licenses/` for third-party attribution and licenses.
 
 No project-wide license has been selected for the original work. Public visibility does not imply a single open-source license for all files. Historical source-record gaps remain documented. This is an unofficial tool, not produced or supported by Eagle Dynamics SA.
 
@@ -153,7 +153,7 @@ Text resources and map/chat JSON support automatic gzip with an uncompressed fal
 
 Concurrent map viewers share an encoded response for at most 200 ms, invalidated immediately by snapshot, roster or dcs.log writes. Hook and browser update intervals are unchanged. Supporting browsers receive a pixel-identical lossless WebP icon; other browsers retain PNG. No image library is needed at runtime.
 
-The browser preconnects to the existing tile providers and requests the visible center first. Terrain tiles not loaded within five seconds fall back to the corresponding road tiles. Offscreen requests and fallback timers are cleaned up. There is no bulk prefetch or offline tile download. The chosen Terrain / Roads / Offline coast mode is stored per browser as dcsmap.basemap. If external tiles are slow, choose Roads or Offline coast. Actual speed still depends on server upload capacity, viewer connectivity and tile services.
+The browser preconnects to the existing tile providers and requests the visible center first. Terrain tiles not loaded within five seconds fall back to the corresponding road tiles. Offscreen requests and fallback timers are cleaned up. There is no bulk prefetch or whole-map download; local recording may retain viewed tiles. The chosen DCS original / Terrain / Roads / Offline coast mode is stored per browser as dcsmap.basemap. If external tiles are slow, choose Roads or Offline coast. Actual speed still depends on server upload capacity, viewer connectivity and tile services.
 
 Restart the map web service and refresh browsers after updating; this optimization does not require restarting DCS. Control/chat permissions are unchanged. Packages include map_transport.py and web/icons/missile.webp.
 
@@ -162,3 +162,80 @@ Chat display filters: Show messages beside Close independently selects Public, C
 
 
 Detail units: click the dotted-underlined altitude or speed unit to switch the whole detail card. Metric (metres, km/h) is the default; imperial uses feet and aviation knots. The browser remembers this preference independently of UI language. Only detail formatting changes: telemetry, MGRS coordinates, map view and filters are retained. Fixed objects still omit speed; missing values display — rather than zero.
+
+
+Map unit information: Info selects Air/Ground/Ships and Name/Altitude/Speed independently. Types start disabled, fields start selected, and browsers remember choices. Air includes aircraft/helicopters; Ground includes vehicles/trains. Enabled types show outlined text at every zoom level for visible units, without a background. Names include models; values have no Altitude/Speed prefixes. Icons, layer and coalition filters remain unchanged. Airports, static objects and weapons are outside these groups. Disabling a type restores normal automatic/selected names; disabling all fields suppresses that type’s text. Both map information and details use m/km/h or ft/kt independently of UI language; clicking a detail unit updates map information too. Missing data show —, valid zeros stay 0. Labels may overlap in dense areas; select types/fields as needed.
+
+
+Local recording/replay: Record follows the server status, with Start, Stop, Save and Open replay in the compact menu. Recording, compression, saving, file loading and playback all run in the viewer’s own browser. Capture reuses existing /api/map and /api/chat responses: no recording endpoints, server jobs, server-side files or increased polling frequency.
+
+Recordings include all received map objects regardless of camera, labels, layers or coalition filters. Unsaved data stay in this page’s memory. Save stops capture and generates a self-contained HTML download with an embedded viewer, icons, coast and compressed data (plain embedded data when compression is unavailable). Open replay reads files locally without uploading. Versioned JSON Lines contain top-level/per-object-ID deltas and full checkpoints every 60 changed frames; identical snapshots are skipped while elapsed time is retained. Capture stops at 24 hours, 100000 changed frames or 120 MiB raw data, keeping captured data available to save.
+
+Closing/reloading stops capture and loses unsaved data; the page attempts a save reminder and confirms before replacing an unsaved recording. During recording a dedicated local browser Worker takes over /api/map polling at the existing refresh interval, without duplicate page requests. Capture and delta encoding are independent of drawing: hidden pages skip map rendering and display the latest received sample on return. If Workers are unavailable or fail, captured data are retained and page polling resumes. Browsers may still freeze pages or sleep. A gap exceeding max(5 seconds, 3 refresh intervals) is reported, saved in the HTML and flagged during replay; missing samples cannot be recovered. Add the site to the browser’s always-active/no-sleep list for better reliability; background one-second capture is not guaranteed. Save before opening another replay so historical playback is not captured as live data.
+
+Playback supports play/pause, seeking, 0.5/1/2/4/8x and Return to live, retaining map navigation, selection, information and units. Live responses cannot overwrite replay frames. Replay chat is read-only. Received chat and viewed tiles are recorded. Missing tiles can load online or use Offline coast. Real object/player data in saved files must remain outside public source, packages and screenshots.
+
+Maintenance: web/replay.js, web/replay-media.js and web/replay-viewer.js are static client resources; Python only serves/fingerprints them and performs no recording/replay computations or file uploads. Restart the map service once for the new static route, then refresh browsers; no DCS restart is needed. Imports parse JSON only and validate compressed/decompressed bounds, schema, time order, checkpoints and completion.
+
+
+Standalone replay: double-click the saved .html in a browser even when the original map server is stopped. It embeds the viewer, icons and offline coast, with no requests to the original server. Open replay also accepts HTML and older .dcsmap.gz/.jsonl data files. The static viewer is compiled while building the package, not assembled by server-side recording operations. Choosing an online basemap still requires internet; Offline coast works without it.
+
+
+Recording with tiles and chat: DCS original is available in the basemap selector, loading only visible DCS Olympus tiles and retaining previous preferences. Sources cover Caucasus, Marianas (including WWII), Nevada, Persian Gulf, Syria, Normandy and Cold War Germany. Unsupported theatres use Offline coast. Eagle Dynamics / DCS Olympus attribution is retained.
+
+Start captures the current view and subsequently visited PNG tiles once, without whole-map downloads. Saved HTML embeds these images. Replay uses local tiles first, fetches missing regions/zoom levels from the fixed original provider, and falls back to Offline coast without connectivity or after failure. Online additions do not rewrite the original HTML. Limits: 32 MiB, 4096 tiles, 2 MiB per tile, 60 concurrent downloads. Save waits at most 12 seconds for initiated downloads, marks unfinished tiles as missing and still exports units/chat. Network, CORS and capacity failures are shown in the menu.
+
+Chat includes received history at Start and appends Public/Coalition/Private/server-confirmed web messages once, independently of display filters. It stores timestamps, sender, text, channel and recipient, excluding send tokens, pending outboxes and API credentials. The local Worker takes over existing /api/chat polling (1 second with chat open, 3 seconds closed), without duplicate page polling and with failure fallback. Limits are 8 MiB or 20000 messages with feedback. Cleared history and messages not received during connection loss/freezing cannot be recovered.
+
+Replay chat is read-only, showing the latest 200 messages received by the timeline position, with filters, language switching and backward/forward seeking. Inputs/sending are disabled and replay makes no chat API requests. Format v2 retains v1 import compatibility; older files without tiles/chat still work. Capture, encoding, compression, image embedding, saving and playback remain browser-local. No server recording uploads/storage. Recordings may include private chat and player details; keep them outside public GitHub, ZIPs and screenshots.
+
+
+Resource policy: the HTTP CSP allows same-origin APIs and the registered OpenStreetMap, OpenTopoMap and DCS Olympus providers. Images may use data:/blob: and Workers may use same-origin/blob: for local capture and replay. object-src and frame-ancestors remain none; arbitrary external domains and inline scripts remain restricted. Any additional reverse-proxy CSP must allow the required resources too. Restart the map web service and press Ctrl+F5 after updating; already-open documents retain their previous policy.
+
+
+Map display and local recording update:
+- New visitors default to DCS original tiles. Existing browser basemap preferences are preserved. Tile download concurrency is now 60; only viewed tiles are requested, without whole-library prefetch. Actual speed depends on the connection and provider.
+- The Record menu contains Start / Stop / Save and Open replay. Stop ends local map/chat collection and retains the data for a later HTML export. Start creates a new recording and confirms before replacing unsaved data. Already pending tile requests can finish into the stopped recording. Recording, export and playback remain entirely in the visitor browser.
+- Replaced 26 object categories with the requested PNGs, using DCS attributes and type names. Unknown aircraft, ground vehicles and ships use fighter, armour and destroyer icons respectively. Red coloured areas use #FF4F64 while dark details remain. Marks use coalition-coloured circles.
+- Overview fits the current theatre's fixed geographic extent, rather than expanding for distant units or marks. Numeric extents reference DCS Olympus commit c3b23dc. Unregistered theatres fall back to airfields, or non-mark units if no airfields exist. Manual pan/zoom and toggling back to the previous view remain available.
+- Info is ordered Unit types / Display content / Other. Other / Marks appears last and controls author/text labels at every zoom, with no background. Turning it off keeps the circles; selecting a mark still reveals its label and details. The Marks layer controls the complete marks.
+- The updated Hook captures a mark creator's player name at creation; later edits do not replace the creator. Missing/unidentifiable creators, including older marks, display Unknown author. Only display names are added, without UCIDs, IPs or credentials. New metadata survives local recording. Update the instance Scripts/Hooks/DCSMapTelemetry.lua and restart DCS to load it. Older Hooks remain compatible, show mark text and type-based icons, and report unknown authors.
+
+
+Airfield alignment and display update:
+- Tile concurrency increased from 48 to 60. Caucasus Overview is tightened to the main theatre. Zoom-out stops at the overview extent and panning is bounded. Other registered theatres retain their respective extents.
+- Fixed civilian ship matches including ELNYA / HandyWind and trucks including Blitz_36-6700A. SA-11 Buk LN 9A310M1 retains its SAM vehicle icon.
+- Info / Other now contains Marks and Airfield. Airfield toggles airport/helipad images only, retaining names, runways, apron footprints and parking spots. The airfield layer still controls the complete layer. Browser preferences and Chinese/English switching are retained.
+- The updated Hook exports DCS coord.LOtoLL latitude/longitude for airfields, parking, marks and other objects, and both runway endpoints. The reader prefers those coordinates while retaining the projection fallback for older snapshots. Runway width accounts for Web Mercator scale. Apron footprints are convex hulls around 12-metre parking spot margins instead of screen-aligned rectangles. These are indicative parking footprints: the DCS API does not expose exact pavement boundaries, and provider/game map version differences can still cause local discrepancies.
+- If a creation event omits initiator, resolve the creator from that mark's panel on subsequent samples, including an explicit author name. Later editors never replace the creator; unavailable creators remain unknown without guessing nearby/online players. Missing historical creator data cannot be reconstructed.
+- Restart DCS to load the installed marks-roles-v2 geo-v1 Hook, then refresh the webpage with Ctrl+F5. Restarting the web service alone cannot upgrade a running Hook. Updating never automatically restarts an active DCS mission. The icon reference restores runway, apron, parking, mission area and planned slot illustrations and removes its operational-settings footer.
+
+
+Unit icon classification correction:
+Reviewed 140 readable local DCS vehicle definitions; unambiguous roles plus built-in SAM aliases give 137 known type names. Tor M2, Pantsir-S1 and Osa are SAM vehicles (P91000018). HEMTT C-RAM Phalanx is AAA (P91000217). An integral radar must not turn a launcher/gun into a standalone radar icon. Attribute precedence is command, anti-air missile, AAA, surface-to-surface missile, standalone radar, armour/artillery, transport. Recognise DCS AA_missile, AA_flak, Mobile AAA and SS_missile. IRIS-T command, search radar and launcher roles remain distinct.
+The checked type map is embedded in both browser and Hook, correcting stale iconRole values in live/legacy telemetry and saved replays. Refreshing the webpage fixes these known models immediately. The general attribute rules load with marks-roles-v3 geo-v1 at the next DCS restart; do not interrupt a mission just to reload these known-model fixes. Unverified types retain the existing role/type fallback. Icons keep this project's established category mappings.
+
+
+Added Gepard as AAA (P91000217) and HQ-7_STR_SP as a search/tracking radar (P91000083), taking the checked role map to 139 entries. Type fallback normalises underscores and recognises STR. For remote upgrades, replace the complete release directory and stop/restart the web service. Updating only web files leaves old Python parsing, routes and CSP active, potentially rejecting new snapshots, returning 404 for /replay-media.js and blocking DCS imagery. Each visitor browser requests tiles directly from Olympus / OSM / OpenTopoMap. The web/DCS server does not fetch, cache or proxy map tiles.
+
+
+Ground icon split: armoured vehicles use P91000037.png, rocket/tube artillery (MLRS/GMLRS/TOS/howitzers) P91000002.png, and tanks P91000001.png. Checked types, Hook attributes and legacy armor telemetry/replay fallbacks distinguish these categories; all other icon mappings are retained. The previously audited M6 Linebacker and ATACMS classification issues are not separately changed in this update.
+
+
+Native DCS unit icons and lifecycle checks:
+Aircraft, helicopters, ground units and ships resolve DCS mapclasskey through the native classifier instead of prior custom merged roles. Prefer object descriptors and already-loaded DCS unit databases, then the bundled checked reference (889 types / 198 available classes). Missing russian images are supplied from DCS common. Existing coalition tinting is retained. Weapons keep the current missile icon; marks keep their circle and author/text labels.
+DCS start and mission load/restart reset type caches and recheck the mission type list, including delayed activation. New active types are checked too. Read only already-loaded GUI databases without loading an editor or full database for this feature. Unknown types use an explicitly unresolved generic fallback and retry database refresh at most once per minute.
+The web service's first response audits current telemetry and all parsed mission types; subsequent responses continue checking. Browsers audit map records at load and updates. API iconAudit exposes counts, sources and unresolved types; new Hook ICON_CHECK describes the full mission type audit. Never guess a specific native class from an unsupported key or missing asset.
+Update the complete release and restart the web service. The native-icons-v2 Hook loads on the next DCS restart. Do not interrupt an active mission merely to enable checked-reference icons. Legacy telemetry/replays use the reference map; standalone HTML embeds native assets and the resolver. Existing layers, airfield switch, marks and local recording behavior are retained.
+
+Added an independent Cargo map layer and object category, enabled by default. Added 24 checked DCS Cargos/Cargo types using native P0091000352 and retaining authoritative per-object native keys. At SAMPLE_INTERVAL the Hook merges static listings with CARGO-only queries, deduplicates sling/dynamic cargo, and keeps ships, aircraft and decorative containers in their own classes. Legacy O snapshots and offline replays remain compatible; cargo details omit speed. Rebuilt the raw Russian/Common asset sheet as DCS 图标素材预览.png. Fixed P91000068 red deck stripes while retaining 24 px weapons and marks.
+
+Smoke and unit details
+
+The smoke-v2 Hook installs observers inside the actual mission-script sandbox for successful trigger.action.smoke, effectSmokeBig and effectSmokeStop calls. It transfers scalar data through DCS user_event, without editing MissionScripting.lua or desanitizing the mission. Explicit mission-editor big_smoke / wp_marker effects are seeded from env.mission. Destroyed-unit fires and engine trails are not inferred as smoke markers. Colored smoke lasts approximately 300 simulation seconds; named large smoke remains until effectSmokeStop. Pauses do not consume marker lifetime. Runtime effects created before the observer was installed cannot be recovered; trigger them again. Mission-editor effects can be seeded. The Smoke layer, object group and Info > Other > Smoke control visibility/labels; sampled smoke is included in browser-local replay.
+
+Removed waypoints, connecting lines, menus, classification assets, client export/relay utilities and route endpoints. No planned/cockpit route collection remains. Older local replays still open, ignoring the removed waypoint overlay. Map marks, airport parking, radio beacons and smoke remain available.
+
+Live aircraft, ship, vehicle and weapon details show DCS altitude and speed. Click either measurement to switch metric/imperial, using m / ft and km/h / kt. Altitude is the DCS world elevation, not height above terrain; a ship may have a nonzero deck/reference-point altitude. Mission previews are not presented as live measurements.
+
+Update the complete release, restart the web service and refresh browsers. Restart DCS to load smoke-v2 and clear old route observers. Existing exported standalone replays are not rewritten.

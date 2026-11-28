@@ -111,7 +111,27 @@ button:focus-visible, select:focus-visible, input:focus-visible, [tabindex]:focu
 .marker text { paint-order: stroke; stroke: #101a26; stroke-width: 4px; font-weight: 650; pointer-events: none; }
 .map-icon { object-fit: contain; filter: drop-shadow(0 0 2px #0b1925); }
 .map-icon.blue { filter: sepia(1) saturate(6) hue-rotate(164deg) drop-shadow(0 0 2px #103246); }
-.map-icon.red { filter: sepia(1) saturate(5) hue-rotate(315deg) drop-shadow(0 0 2px #441a1b); }
+.map-icon.red { filter: url(#uniform-red); }
+/* Continuous luminance preserves anti-aliased gaps instead of threshold filling. */
+.map-icon.red:not([data-icon="missile"]) { filter: url(#outline-red); }
+/* White-disc symbols need dark glyph contrast; keep the brighter silhouette
+   filter for thin outlines and the original weapon treatment. */
+.map-icon.red[data-icon="P91000051"], .map-icon.red[data-icon="P91000052"],
+.map-icon.red[data-icon="P91000053"], .map-icon.red[data-icon="P91000054"],
+.map-icon.red[data-icon="P91000088"], .map-icon.red[data-icon="P91000089"],
+.map-icon.red[data-icon="ZEL"], .map-icon.red[data-icon="P_battleNodePos"] { filter: url(#native-red); }
+.map-icon.red[data-icon="freeCamera"] { filter: url(#airfield-red); }
+/* Weather letters are coloured ink on transparent pixels, not grey outlines. */
+.map-icon[data-icon="cyclons"] { filter: url(#solid-neutral); }
+.map-icon.blue[data-icon="cyclons"] { filter: url(#solid-blue); }
+.map-icon.red[data-icon="cyclons"] { filter: url(#solid-red); }
+/* Native radio beacons use dark ink designed for the editor's light map. */
+.map-icon[data-icon^="beacon_"] { filter: invert(1) drop-shadow(0 0 2px #0b1925); }
+.map-icon.blue[data-icon^="beacon_"] { filter: invert(1) sepia(1) saturate(6) hue-rotate(164deg) drop-shadow(0 0 2px #103246); }
+.map-icon.red[data-icon^="beacon_"] { filter: invert(1) url(#native-red); }
+/* Preserve native runway/ring detail; FARP retains its dark T glyph. */
+.map-icon.red[data-icon^="airdrome_"] { filter: url(#airfield-red); }
+.map-icon.red[data-icon="P91000022"] { filter: url(#farp-red); }
 
 .north, .scale, #attribution {
   position: absolute;
@@ -290,6 +310,31 @@ html[lang="en"] #chat-channel { flex-basis: 124px; }
 
 #chat-target-hint { margin: 0; font-size: .75rem; color: var(--sand); overflow-wrap: anywhere; }
 
+.chat-panel { height: min(558px, calc(100% - 52px)); }
+.chat-view { display: flex; flex: 1 1 auto; flex-direction: column; min-height: 0; }
+.chat-view-tabs { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; min-width: 0; }
+.chat-view-tabs button { min-height: 32px; padding-inline: 8px; font-size: .8125rem; font-weight: 650; }
+.chat-view-tabs button[aria-selected="true"] { color: var(--green); background: #20403f; border-color: #45796e; }
+#combat-state { margin: 7px 0; font-size: .75rem; color: var(--muted); }
+#combat-list { flex: 1 1 auto; min-height: 0; overflow-y: auto; margin: 3px 0; padding: 0; list-style: none; }
+#combat-list li { display: flex; align-items: baseline; gap: 6px; padding: 9px 0; border-bottom: 1px solid var(--border); }
+#combat-list time { flex: none; color: var(--muted); font-size: .75rem; font-variant-numeric: tabular-nums; }
+#combat-list .chat-channel { flex: none; }
+.combat-line { min-width: 0; overflow-wrap: anywhere; font-size: .8125rem; }
+.combat-arrow { color: var(--muted); }
+.combat-hit { color: #ffcf84; background: #453b2e; }
+.combat-death { color: #dfc9ff; background: #38334d; }
+.combat-ejection { color: #a1e8d9; background: #204344; }
+.combat-crash { color: #ffbc9d; background: #4b342d; }
+#combat-filter-toggle { display: flex; align-items: center; gap: 8px; }
+#combat-filter-toggle[aria-expanded="true"] { border-color: var(--green); background: #213b49; }
+.combat-kill { color: #ffacb8; background: #4a2c3a; }
+.combat-blue { color: #91d1ff; }
+.combat-red { color: #ffacb8; }
+.combat-neutral { color: var(--text); }
+@media (max-height: 550px) { .chat-panel { height: min(558px, calc(100% - 12px)); } }
+@media (max-width: 380px) { .chat-view-tabs button { padding-inline: 5px; } }
+
 /* Message display filters are independent of the send channel. */
 .chat-panel .panel-heading { align-items: center; gap: 8px; flex: none; }
 .chat-panel h2 { white-space: nowrap; }
@@ -315,3 +360,72 @@ html[lang="en"] .chat-filter-menu { width: 200px; }
 /* Inline units switch the detail card without adding a settings control. */
 #selection .unit-toggle { padding: 0 2px; border: 0; background: transparent; color: var(--green); font: inherit; line-height: inherit; text-decoration: underline dotted; text-underline-offset: 4px; cursor: pointer; }
 #selection .unit-toggle:hover, #selection .unit-toggle:focus-visible { color: #baf5de; background: #244b4c; }
+
+/* All unit labels keep the existing .marker text outline, with no background. */
+#information-menu { width: min(205px, calc(100% - 16px)); }
+#information-menu .panel-heading { align-items: center; gap: 8px; }
+#information-menu h2, #information-menu h3 { margin: 0; font-size: .82rem; font-weight: 600; }
+#information-menu .panel-heading span { font-size: .6875rem; }
+.information-option { display: flex; align-items: center; gap: 11px; padding: 9px 3px; font-size: .875rem; cursor: pointer; }
+.information-option input { margin: 0; width: 15px; height: 15px; accent-color: var(--green); }
+.information-fields { border-top: 1px solid var(--border); padding-top: 12px; margin-top: 5px; margin-bottom: 3px; }
+
+/* Recording lives after server status, matching the right-hand toolbar control. */
+#record-toggle { display: flex; align-items: center; gap: 6px; flex: none; min-height: 36px; padding: 6px 9px; border: 1px solid #5b7889; border-radius: 5px; background: var(--button); font-size: .75rem; white-space: nowrap; }
+#record-toggle[aria-expanded="true"] { border-color: var(--green); }
+#record-toggle.recording { border-color: #bd666b; background: #3a2930; }
+.record-dot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: #ff747e; flex: none; }
+.record-menu { position: absolute; z-index: 5; top: 8px; right: clamp(12px, 2vw, 27px); width: min(236px, calc(100% - 24px)); padding: 11px; background: #172d3a; border: 1px solid #4b6c78; border-radius: 7px; box-shadow: 0 8px 24px #0006; }
+.record-heading { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 2px 3px 11px; border-bottom: 1px solid #344e5b; }
+.record-heading h2 { font-size: .8125rem; margin: 0; }
+.record-heading span { color: #99b3c4; font-size: .6875rem; }
+.record-state { display: flex; justify-content: space-between; gap: 7px; padding: 12px 4px 9px; color: #b6cbd7; font-size: .75rem; }
+.record-state time { font-variant-numeric: tabular-nums; color: var(--text); white-space: nowrap; }
+#record-state.running { color: #ff9fa7; }
+.record-actions { display: flex; gap: 8px; padding: 1px 3px 9px; }
+.record-actions button { flex: 1; height: 35px; padding: 5px; border: 1px solid #5a8198; border-radius: 5px; background: #243d4c; font-size: .8125rem; }
+#record-start { background: #21443c; border-color: #568979; color: #b0f0d7; }
+.record-actions button:disabled { opacity: .4; cursor: default; }
+.replay-open { display: block; padding: 9px 4px 2px; border-top: 1px solid #344e5b; color: #c6dce9; font-size: .8125rem; cursor: pointer; }
+.replay-open:hover { color: var(--green); }
+#record-notice { margin: 9px 3px 1px; color: var(--sand); font-size: .75rem; overflow-wrap: anywhere; }
+#record-health { margin: 9px 3px 1px; color: #9dd8c1; font-size: .75rem; overflow-wrap: anywhere; }
+#record-health.warning, #replay-warning { color: var(--sand); }
+#replay-warning { font-size: .75rem; }
+#replay-bar { position: absolute; z-index: 4; bottom: 28px; left: 50%; transform: translateX(-50%); width: min(900px, calc(100% - 24px)); display: flex; align-items: center; gap: 9px; padding: 9px 12px; border: 1px solid #4b6c78; border-radius: 7px; background: #10202bf0; box-shadow: 0 6px 16px #0004; }
+#replay-name { max-width: 145px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: .7rem; }
+#replay-bar button, #replay-speed { flex: none; padding: 5px 7px; background: var(--button); border: 1px solid var(--border); border-radius: 4px; font-size: .75rem; }
+#replay-time { white-space: nowrap; font-variant-numeric: tabular-nums; font-size: .7rem; }
+#replay-seek { min-width: 40px; flex: 1; accent-color: var(--green); }
+#status.replaying { color: #d7c2ff; background: #30263f; border-color: #675083; }
+.replay-active #selection { bottom: 100px; }
+.replay-active .scale { bottom: 100px; }
+@media (max-width: 700px) { #replay-bar { flex-wrap: wrap; gap: 7px; } #replay-name { display: none; } #replay-seek { flex-basis: 100%; order: 2; } .mission { gap: 5px; } #record-toggle { padding-inline: 6px; } }
+.replay-open[aria-disabled="true"] { opacity: .5; cursor: default; }
+
+#record-assets {margin: 8px 3px 1px;color: var(--sand);font-size: .75rem;overflow-wrap:anywhere;}
+
+.mark-layer-circle{display:block;width:10px;height:10px;border-radius:50%;background:#d1dde6;border:1.5px solid #112330;margin:5px;}
+.mark-layer-circle.red{background:#ff4f64}.mark-layer-circle.blue{background:#52b6ff}
+
+/* Avoid gamma brightening across the tightly spaced ship deck stripes. */
+.map-icon.red[data-icon="P91000068"] { filter: url(#ship-red); }
+
+/* Cargo's native dark cross and lifting roof need the same ink inversion as beacons. */
+.map-icon[data-icon="P0091000351"], .map-icon[data-icon="P0091000352"] { filter: invert(1) drop-shadow(0 0 2px #0b1925); }
+.map-icon.blue[data-icon="P0091000351"], .map-icon.blue[data-icon="P0091000352"] { filter: invert(1) sepia(1) saturate(6) hue-rotate(164deg) drop-shadow(0 0 2px #103246); }
+.map-icon.red[data-icon="P0091000351"], .map-icon.red[data-icon="P0091000352"] { filter: invert(1) url(#outline-red); }
+
+/* Native details keep keyboard support and per-client open/closed preferences. */
+.fold-group {border-top:1px solid var(--border);margin:0;}
+.fold-group:first-of-type {border-top:0;}
+.fold-group>summary {display:flex;align-items:center;gap:7px;min-height:36px;cursor:pointer;list-style:none;font-size:.875rem;font-weight:600;user-select:none;}
+.fold-group>summary::-webkit-details-marker {display:none;}
+.fold-group>summary:before {content:'▸';width:11px;color:var(--muted);flex:none;}
+.fold-group[open]>summary:before {content:'▾';}
+.fold-group>summary:focus-visible {outline:2px solid var(--green);outline-offset:2px;}
+.fold-count {margin-left:auto;color:var(--muted);font-size:.75rem;font-weight:400;}
+.fold-content {padding:0 0 8px 18px;}
+.fold-content.empty,.fold-content .empty {margin:0;font-size:.75rem;padding:6px 0;}
+.group-dot {width:7px;height:7px;flex:none;border-radius:50%;}
+#player-roster .fold-content {padding-left:18px;}

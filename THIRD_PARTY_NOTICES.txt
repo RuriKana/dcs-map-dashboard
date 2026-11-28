@@ -55,3 +55,24 @@ web/icons/missile.png 为本项目通过图像生成工具制作的导弹图标�
 隐私说明见 docs/PRIVACY.md，英文第三方说明见 docs/THIRD_PARTY.en.md。
 
 本项目为非官方 DCS 工具，并非由 Eagle Dynamics SA 制作或支持。
+
+
+六、DCS Olympus 在线底图 / DCS Olympus online basemaps
+地图图片 © Eagle Dynamics SA，由 DCS Olympus 提供 F10 地图瓦片：https://maps.dcsolympus.com/maps/
+来源项目：https://github.com/Pax1601/DCSOlympus
+实时地图由访问者浏览器直接加载当前视野及两圈相邻瓦片，离线海岸可作为备用。源码和发布 ZIP 不附带底图库。本地录制可保留已加载的瓦片，回放文件不纳入公开发布。分享或镜像图片须遵循图源及权利人的使用要求。主源由社区维护，可用性和内容更新取决于上游。
+Map imagery © Eagle Dynamics SA. DCS Olympus serves F10 tiles. In live mode, browsers request the viewport and two rings of nearby tiles directly. Offline coast is available as a fallback. Source and release ZIPs exclude tile libraries and recordings. Browser-local recordings may retain loaded tiles. Sharing or mirroring follows the provider and rightsholder requirements. Availability and updates depend on the community provider.
+
+全图使用的战区经纬度范围参考 DCS Olympus 固定提交 c3b23dc7d224269a140fb5b3095d6d0859bc2e3e 的 constants.ts 中 mapBounds；本项目将数字转换为自身 SVG 视图，不引入 Leaflet 或 Olympus 运行时。
+https://github.com/Pax1601/DCSOlympus/blob/c3b23dc7d224269a140fb5b3095d6d0859bc2e3e/frontend/react/src/constants/constants.ts
+
+
+Vehicle role evidence (2026-11-25): numeric/type-name role data were checked against local DCS CoreMods/tech vehicle definitions, including Currenthill Assets Pack/Database/Vehicles/CHAP_TorM2.lua, CHAP_PantsirS1.lua, CHAP_IRISTSLM_*.lua and HeavyMetalCore/Database/Vehicles/AirDefence/HEMTT_C-RAM_Phalanx.lua. Only type-to-role pairs are embedded; no local install paths or DCS executable model scripts are distributed. Category-to-icon choices remain this project's configured mappings.
+Official DCS forum classification references:
+https://forum.dcs.world/topic/377700-where-can-i-find-updated-harm-tables-for-new-currenthill-assets/
+https://forum.dcs.world/topic/337351-how-to-deploy-a-c-ram/
+https://forum.dcs.world/topic/91965-cant-shoot-sam-from-osa-9a33/
+
+Native icon reference: local DCS MissionEditor/data/NewMap/classifier.lua and data/scripts/unitsclasses.lua; explicit CoreMods unit mapclasskey definitions take precedence. Unavailable built-in definitions are cross-checked against https://github.com/Quaggles/dcs-lua-datamine (DCS runtime table export). Only key/file/type/title metadata are bundled, without local deployment paths or full DCS scripts.
+
+Checked runtime reference commit: 72ea893c452c728267d78a3bd481ca59501ce709. Local DCS definitions retain priority.

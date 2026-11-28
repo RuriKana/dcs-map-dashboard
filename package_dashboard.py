@@ -1,4 +1,7 @@
 from argparse import ArgumentParser
+import base64
+import json
+import re
 from filecmp import cmp
 from hashlib import sha256
 from io import BytesIO
@@ -25,9 +28,39 @@ def release_source(path):
     return PROJECT / RELEASE_SOURCE_OVERRIDES.get(Path(path).as_posix(), path)
 
 
+def build_offline_viewer():
+    """Compile static client assets at package time, never inside the HTTP server."""
+    web = PROJECT / "web"
+    page = (web / "index.html").read_text(encoding="utf-8-sig")
+    page = re.sub(r'<script[^>]+src=[^>]+></script>', '', page)
+    page = re.sub(r'<link[^>]+>', '', page)
+    page = page.replace('</head>', '<style>' + (web / 'map.css').read_text(encoding='utf-8-sig') + '</style></head>')
+    icons = {p.stem: 'data:image/png;base64,' + base64.b64encode(p.read_bytes()).decode('ascii')
+             for p in sorted((web / 'icons').glob('*.png'))}
+    icons['missile'] = 'data:image/png;base64,' + base64.b64encode((web / 'icons/missile.png').read_bytes()).decode('ascii')
+    offline = {'icons': icons, 'land': json.loads((web / 'land.geojson').read_text(encoding='utf-8-sig'))}
+    bootstrap = 'window.DCSOffline=' + json.dumps(offline, ensure_ascii=False, separators=(',', ':')) + ';'
+    bootstrap += 'window.DCSNativeFetch=window.fetch.bind(window);window.fetch=async url=>String(url).includes("land.geojson")?{ok:true,json:async()=>window.DCSOffline.land}:{ok:false,json:async()=>({})};'
+    scripts = '<script>' + bootstrap + '</script>'
+    for name in ('i18n.js', 'unit-icons.js', 'replay-media.js', 'map.js', 'chat.js', 'replay.js'):
+        scripts += '<script>' + (web / name).read_text(encoding='utf-8-sig') + '</script>'
+    marker = '<script id="dcsmap-replay-data" type="application/json">'
+    # Source code never executes data; the payload is base64 inside inert JSON.
+    page = page.replace('</body>', scripts + marker + '__DCSMAP_PAYLOAD__' + '</script><script>'
+        + 'window.DCSReplay.openFile(window.DCSReplay.embeddedFile(document.documentElement.outerHTML));'
+        + '</script></body>')
+    prefix, suffix = page.split('__DCSMAP_PAYLOAD__')
+    content = '"use strict";window.DCSReplayViewer=' + json.dumps({'prefix': prefix, 'suffix': suffix}, ensure_ascii=False, separators=(',', ':')) + ';\n'
+    target = web / 'replay-viewer.js'
+    if not target.exists() or target.read_text(encoding='utf-8') != content:
+        target.write_text(content, encoding='utf-8', newline='\n')
+
+
 RELEASE_FILES = (
     "dashboard.py",
+
     "chat.py",
+    "combat.py",
     "map_transport.py",
     "DCSMapTelemetry.lua",
     "打开地图.cmd",
@@ -48,12 +81,18 @@ RELEASE_FILES = (
     "licenses/GPL-3.0.txt",
     "使用说明.txt",
     "地图图标对照.png",
+    "DCS 图标素材预览.png",
     "DCS网页地图交接手册.md",
     "data/airfields.json",
+    "data/dcs-unit-icons.json",
+    "web/unit-icons.js",
     "web/index.html",
     "web/map.css",
     "web/map.js",
     "web/chat.js",
+    "web/replay.js",
+    "web/replay-media.js",
+    "web/replay-viewer.js",
     "web/i18n.js",
     "web/icons/missile.png",
     "web/icons/missile.webp",
@@ -66,7 +105,8 @@ def package(destination):
     if destination == PROJECT or destination.is_relative_to(PROJECT):
         raise ValueError("发布目录须位于地图源码目录之外")
 
-    icons = sorted((PROJECT / "web" / "icons").glob("P910[0-9][0-9][0-9][0-9][0-9].png"))
+    build_offline_viewer()
+    icons = sorted(p for p in (PROJECT / "web" / "icons").glob("*.png") if (p.relative_to(PROJECT).as_posix() not in RELEASE_FILES))
     if not icons:
         raise FileNotFoundError("找不到地图图标")
     app_paths = [Path(name) for name in RELEASE_FILES]

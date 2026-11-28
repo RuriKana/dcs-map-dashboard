@@ -28,3 +28,10 @@ AGENTS.md
 Thumbs.db
 
 DCSMapChat*
+
+*.dcsmap.gz
+*.dcsmap.jsonl
+DCSMap-*.html
+
+玩家航路连接.json
+DCSMapPlayerRoute*.json

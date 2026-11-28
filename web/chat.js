@@ -40,18 +40,139 @@
     cooldown = Date.now() + seconds * 1000;
     setTimeout(controls, Math.ceil(seconds * 1000));
   }
-  let channelSupport = false, players = [], targetSignature = "", lastState = null, noticeKey = "";
+  let channelSupport = false, players = [], targetSignature = "", lastState = null, noticeKey = "", lastLiveState = null;
   let seen = new Set(), unread = 0, session = "", initialized = false;
   let clock = new Intl.DateTimeFormat(i18n.locale, {hour:"2-digit",minute:"2-digit",second:"2-digit",hourCycle:"h23"});
+  const combatList = el("combat-list");
+  const viewTabs = [el("chat-view-tab"), el("combat-view-tab")];
+  let combatView = false, combatEvents = null, combatSignature = "", combatAtBottom = true;
+  const combatLabels = {death:"死亡", ejection:"跳伞", crash:"坠毁", kill:"击杀", hit:"命中"};
+  const combatFilterGroup = el("combat-filter-group"), combatFilterMenu = el("combat-filter-menu");
+  const combatFilterButton = el("combat-filter-toggle");
+  const combatChecks = [...combatFilterMenu.querySelectorAll("input")];
+  try {
+    const saved = JSON.parse(localStorage.getItem("dcsmap.eventFilters"));
+    if (Array.isArray(saved) && saved.every(kind => Object.hasOwn(combatLabels, kind))) {
+      for (const option of combatChecks) option.checked = saved.includes(option.value);
+    }
+  } catch {}
+  function showCombatFilters(open) {
+    combatFilterMenu.hidden = !open;
+    combatFilterButton.setAttribute("aria-expanded", String(open));
+  }
+  combatFilterButton.onclick = () => showCombatFilters(combatFilterMenu.hidden);
+  combatFilterMenu.addEventListener("change", () => {
+    try {
+      localStorage.setItem("dcsmap.eventFilters", JSON.stringify(combatChecks.filter(input => input.checked).map(input => input.value)));
+    } catch {}
+    showCombat(combatEvents);
+  });
+  document.addEventListener("click", event => {
+    if (!combatFilterGroup.contains(event.target)) showCombatFilters(false);
+  });
+
+  function showCombat(events) {
+    combatEvents = events ?? null;
+    if (!combatView || panel.hidden) return;
+    const enabled = new Set(combatChecks.filter(input => input.checked).map(input => input.value));
+    const entries = (combatEvents || []).filter(event => enabled.has(event.kind));
+    const nextSignature = JSON.stringify([i18n.language, entries]);
+    if (combatSignature !== nextSignature) {
+      const makeActor = (actor, container) => {
+        const name = document.createElement("strong");
+        name.className = actor.side === 1 ? "combat-red" : actor.side === 2 ? "combat-blue" : "combat-neutral";
+        name.textContent = actor.name || actor.type;
+        container.append(name);
+        if (actor.name && actor.name !== actor.type) container.append(" · " + actor.type);
+      };
+      const top = combatList.scrollTop;
+      const rows = entries.map(event => {
+        const row = document.createElement("li");
+        const time = document.createElement("time");
+        time.textContent = clock.format(new Date(event.timestamp * 1000));
+        const tag = document.createElement("span");
+        tag.className = "chat-channel combat-" + event.kind;
+        tag.textContent = t(combatLabels[event.kind]);
+        const description = document.createElement("span");
+        description.className = "combat-line";
+        makeActor(event.attacker, description);
+        if (event.target) {
+          const arrow = document.createElement("span");
+          arrow.className = "combat-arrow";
+          arrow.textContent = " → ";
+          description.append(arrow);
+          makeActor(event.target, description);
+        }
+        row.append(time, tag, description);
+        return row;
+      });
+      combatList.replaceChildren(...rows);
+      combatSignature = nextSignature;
+      combatList.scrollTop = el("combat-autoscroll").checked && combatAtBottom ? combatList.scrollHeight : top;
+    }
+    el("combat-state").textContent = t(window.DCSReplay?.active ? "回放事件 · 最近 200 条" : "当前任务 · 最近 200 条");
+    el("combat-empty").hidden = entries.length > 0;
+    el("combat-empty").textContent = t(!enabled.size ? "请至少选择一种事件" :
+      combatEvents === null ? "尚无可用的事件数据" : combatEvents.length ? "没有符合筛选条件的事件" : "暂无事件记录");
+  }
+
+  function markChatRead(focusInput) {
+    unread = 0;
+    el("chat-unread").hidden = true;
+    list.scrollTop = list.scrollHeight;
+    if (focusInput) {
+      if (input.disabled) viewTabs[0].focus();
+      else input.focus();
+    }
+  }
+  function selectView(index) {
+    combatView = index === 1;
+    for (const [i, tab] of viewTabs.entries()) {
+      tab.setAttribute("aria-selected", String(i === index));
+      tab.tabIndex = i === index ? 0 : -1;
+      el(tab.getAttribute("aria-controls")).hidden = i !== index;
+    }
+    el("chat-filter-group").hidden = combatView;
+    combatFilterGroup.hidden = !combatView;
+    showFilters(false);
+    showCombatFilters(false);
+    if (combatView) showCombat(combatEvents);
+    else if (!panel.hidden) markChatRead(false);
+  }
+  for (const [index, tab] of viewTabs.entries()) {
+    tab.addEventListener("click", () => selectView(index));
+    tab.addEventListener("keydown", event => {
+      let next;
+      if (event.key === "ArrowLeft" || event.key === "ArrowRight") next = 1 - index;
+      else if (event.key === "Home") next = 0;
+      else if (event.key === "End") next = 1;
+      else return;
+      event.preventDefault();
+      selectView(next);
+      viewTabs[next].focus();
+    });
+  }
+  combatList.addEventListener("scroll", () => {
+    if (!panel.hidden && combatView) combatAtBottom = combatList.scrollHeight - combatList.scrollTop - combatList.clientHeight < 60;
+  });
+  el("combat-autoscroll").addEventListener("change", event => {
+    if (event.target.checked) {
+      combatAtBottom = true;
+      combatList.scrollTop = combatList.scrollHeight;
+    }
+  });
+
   const sideCount = side => players.filter(player => player.side === Number(side)).length;
   function setNotice(key) { noticeKey = key; notice.textContent = i18n.apiText(key); }
   function controls() {
     const channel = channelSelect.value;
-    send.disabled = !ready || busy || !!pending || Date.now() < cooldown
+    send.disabled = Boolean(window.DCSReplay?.active) || !ready || busy || !!pending || Date.now() < cooldown
       || (channel !== "public" && (!channelSupport || !targetSelect.value))
       || (channel === "coalition" && sideCount(targetSelect.value) === 0);
-    channelSelect.disabled = busy || !!pending;
-    targetSelect.disabled = busy || !!pending;
+    const replaying=Boolean(window.DCSReplay?.active);
+    el("chat-form").hidden=replaying;input.disabled=replaying;
+    channelSelect.disabled = replaying || busy || !!pending;
+    targetSelect.disabled = replaying || busy || !!pending;
     const noMembers = ready && channelSupport && channel === "coalition"
       && ((sideCount(1) + sideCount(2) === 0) || (targetSelect.value && !sideCount(targetSelect.value)));
     el("chat-target-hint").hidden = !noMembers;
@@ -81,15 +202,20 @@
   channelSelect.addEventListener("change", () => {targetSignature = ""; targetSelect.value = ""; targets();});
   targetSelect.addEventListener("change", controls);
   function toggle(open) {
-    if (!open) showFilters(false);
+    if (!open) {showFilters(false); showCombatFilters(false);}
     panel.hidden = !open; button.setAttribute("aria-expanded", String(open));
-    if (open) {unread = 0; el("chat-unread").hidden = true; list.scrollTop = list.scrollHeight; input.focus();}
+    document.dispatchEvent(new Event("dcsmap:chatvisibility"));
+    if (open) {
+      if (combatView) {showCombat(combatEvents); viewTabs[1].focus();}
+      else markChatRead(true);
+    }
   }
   button.onclick = () => toggle(panel.hidden);
   el("chat-close").onclick = () => toggle(false);
   panel.addEventListener("keydown", event => {
     if (event.key !== "Escape") return;
     if (!filterMenu.hidden) {showFilters(false); filterButton.focus();}
+    else if (!combatFilterMenu.hidden) {showCombatFilters(false); combatFilterButton.focus();}
     else {toggle(false); button.focus();}
   });
   function render(state) {
@@ -104,7 +230,7 @@
     if (session !== state.session) {session = state.session; seen = new Set(); initialized = false; signature = "";}
     const messages = state.messages || [], added = messages.filter(message => !seen.has(message.id));
     const visibleAdded = added.filter(visibleMessage);
-    if (initialized && panel.hidden && visibleAdded.length) {
+    if (!window.DCSReplay?.active && initialized && (panel.hidden || combatView) && visibleAdded.length) {
       unread += visibleAdded.length; el("chat-unread").textContent = unread > 99 ? "99+" : String(unread); el("chat-unread").hidden = false;
     }
     seen = new Set(messages.map(message => message.id)); initialized = true;
@@ -132,10 +258,10 @@
       list.scrollTop = atBottom ? list.scrollHeight : oldTop;
     }
     el("chat-empty").hidden = visible.length > 0;
-    el("chat-empty").textContent = t(!displayChannels.size ? "请至少选择一种消息类型" : messages.length ? "没有符合筛选条件的消息" : "暂无聊天记录，从加载新版 Hook 后开始记录");
+    el("chat-empty").textContent = t(!displayChannels.size ? "请至少选择一种消息类型" : messages.length ? "没有符合筛选条件的消息" : window.DCSReplay?.active ? "当前回放时刻没有聊天记录" : "暂无聊天记录，从加载新版 Hook 后开始记录");
     const channels = filterChannels.filter(channel => displayChannels.has(channel)).map(channel => t(filterLabels[channel])).join(" / ");
-    el("chat-state").textContent = ready ? (channelSupport ? t("{channels} · 最近 200 条", {channels:channels || t("未选择消息类型")}) : t("公开发送已就绪 · 阵营/私聊发送需重启 DCS 加载新版 Hook")) : i18n.apiText(state.reason);
-    if (pending) {
+    el("chat-state").textContent = window.DCSReplay?.active ? t("{channels} · 回放聊天（只读）· 最近 200 条",{channels:channels||t("未选择消息类型")}) : ready ? (channelSupport ? t("{channels} · 最近 200 条", {channels:channels || t("未选择消息类型")}) : t("公开发送已就绪 · 阵营/私聊发送需重启 DCS 加载新版 Hook")) : i18n.apiText(state.reason);
+    if (pending && !window.DCSReplay?.active) {
       const ack = (state.results || []).find(result => result.id === pending.id);
       if (ack || messages.some(message => message.requestId === pending.id)) {
         const errors = {expired:"消息等待超过 15 秒，未发送",session_changed:"DCS 已重启，旧消息未发送",invalid:"消息格式无效，未发送",target_missing:"收件人已离线或变化，未发送",no_recipients:"当前没有可投递的在线玩家，未发送",partial:"已发送，部分玩家未能发送"};
@@ -147,14 +273,20 @@
   }
   async function poll() {
     try {
+      if(window.DCSOffline || window.DCSReplay?.active || window.DCSLocalRecording?.ownsPolling)return;
       const response = await fetch("/api/chat", {cache:"no-store"});
       if (!response.ok) throw new Error("聊天服务暂不可用");
-      render(await response.json());
-    } catch {ready = false; el("chat-state").textContent = t("聊天服务暂不可用"); controls();}
-    setTimeout(poll, panel.hidden ? 3000 : 1000);
+      const state=await response.json();
+      if(!window.DCSReplay?.active && !window.DCSLocalRecording?.ownsPolling)receive(state);
+    } catch {if(!window.DCSReplay?.active && !window.DCSLocalRecording?.ownsPolling){ready = false; el("chat-state").textContent = t("聊天服务暂不可用"); controls();}}
+    finally{setTimeout(poll, panel.hidden ? 3000 : 1000);}
   }
+  function receive(state,at){lastLiveState=state;window.DCSReplayMedia?.captureChat(state,at);if(!window.DCSReplay?.active)render(state);}
+  window.DCSChatUI={snapshot:()=>lastLiveState,receive,showCombat,
+    showReplay:messages=>{render({...(lastLiveState||{}),token:"",ready:true,channels:true,players:lastLiveState?.players||[],session:"local-replay",messages:messages.slice(-200).map((entry,index)=>({...entry.message,id:"replay-"+entry.t+"-"+entry.message.id+"-"+index})),results:[]});el("chat-notice").textContent="";},
+    restore:()=>{signature="";if(lastLiveState)render(lastLiveState);controls();}};
   el("chat-form").addEventListener("submit", async event => {
-    event.preventDefault(); if (send.disabled || busy) return;
+    event.preventDefault(); if (window.DCSReplay?.active || send.disabled || busy) return;
     const message = input.value.trim();
     if (!message || [...message].length > 200) {setNotice("请输入 1～200 字的消息"); return;}
     busy = true; controls(); setNotice("正在提交…");
@@ -185,6 +317,8 @@
     if (lastState) render(lastState);
     if (!available) {ready = false; el("chat-state").textContent = t("聊天服务暂不可用"); controls();}
     notice.textContent = i18n.apiText(noticeKey);
+    showCombat(combatEvents);
   });
+  document.addEventListener("dcsmap:modechange", controls);
   poll();
 })();

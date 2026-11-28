@@ -85,6 +85,75 @@ Text resources and map/chat JSON support automatic gzip with an uncompressed fal
 
 Concurrent map viewers share an encoded response for at most 200 ms, invalidated immediately by snapshot, roster or dcs.log writes. Hook and browser update intervals are unchanged. Supporting browsers receive a pixel-identical lossless WebP icon; other browsers retain PNG. No image library is needed at runtime.
 
-The browser preconnects to the existing tile providers and requests the visible center first. Terrain tiles not loaded within five seconds fall back to the corresponding road tiles. Offscreen requests and fallback timers are cleaned up. There is no bulk prefetch or offline tile download. The chosen Terrain / Roads / Offline coast mode is stored per browser as dcsmap.basemap. If external tiles are slow, choose Roads or Offline coast. Actual speed still depends on server upload capacity, viewer connectivity and tile services.
+The browser preconnects to the existing tile providers and requests the visible center first. Terrain tiles not loaded within five seconds fall back to the corresponding road tiles. Offscreen requests and fallback timers are cleaned up. There is no bulk prefetch or whole-map download; local recording may retain viewed tiles. The chosen DCS original / Terrain / Roads / Offline coast mode is stored per browser as dcsmap.basemap. If external tiles are slow, choose Roads or Offline coast. Actual speed still depends on server upload capacity, viewer connectivity and tile services.
 
 Restart the map web service and refresh browsers after updating; this optimization does not require restarting DCS. Control/chat permissions are unchanged. Packages include map_transport.py and web/icons/missile.webp.
+
+
+本地地图录制与回放：右上角服务器状态后提供「录制」，菜单内有「开始」「停止」「保存」「打开回放」，不显示两行操作说明。所有录制、压缩、保存、读取和回放都在访问者自己的浏览器中进行。复用网页原有 /api/map 和 /api/chat 刷新数据，不添加录制 API、后台服务器任务或服务器录制文件，也不增加地图请求频率。
+
+开始后记录所有收到的地图单位，不受当前视角、信息标签、图层和阵营筛选影响。数据临时保存在本页内存中，点击保存结束录制并在本机生成单个 HTML 回放文件。HTML 内嵌播放器、图标、离线海岸及压缩记录；浏览器不支持压缩时嵌入未压缩数据。已生成文件可在任意支持的地图网页中通过「打开回放」本地读取，文件不会上传。记录使用带版本的 JSON Lines、顶层/按对象 ID 差量和每 60 个变更帧的完整检查点；未改变的快照不重复保存，时间轴保留等待时间。单次最多 24 小时、100000 个变更帧或 120 MiB 原始记录，达到上限自动停止后仍可保存。
+
+关闭或刷新本页会停止采集，未保存记录会丢失；页面会尝试提示先保存，开始新录制覆盖未保存数据前也会确认。录制期间由浏览器本地专用 Worker 接管 /api/map 的原刷新间隔，页面不重复轮询；采集和差量编码不依赖地图绘制，隐藏页面时跳过绘制，返回时显示最新收到的样本。Worker 不可用或报错时保留已有记录并退回页面采集。浏览器仍可能冻结页面或休眠：超过 max(5 秒, 3 倍刷新间隔) 未收到地图数据会提示采集中断，缺口随 HTML 保存并在回放中提示，缺失数据无法补录。可在浏览器设置中将本站加入不休眠/始终保持活动的名单，提高后台录制可靠性；仍不保证后台按秒采集。录制中须先保存再打开其他回放，避免把历史画面录成实时数据。
+
+回放提供播放/暂停、拖动进度、0.5/1/2/4/8 倍速和返回实时，保留缩放、点选、信息筛选及单位切换。实时请求不会覆盖回放；本页回放时聊天只读、发送禁用；收到的聊天和已加载的瓦片随录制保存，缺图可联网补载或使用离线海岸。回放文件包含真实地图与玩家信息，独立保管，不随源码、发布包或截图公开。
+
+维护：静态前端 web/replay.js、web/replay-media.js 和 web/replay-viewer.js 由 Python 提供并添加内容指纹，不执行任何录制或回放运算、不接收回放上传。首次更新后重启地图服务以加载静态资源路由，再刷新浏览器，无需重启 DCS。打开文件时只解析 JSON，验证压缩后/解压大小、记录格式、时间顺序、地图结构和结束标记，拒绝损坏或不完整文件。
+
+
+Local recording/replay: Record follows the server status, with Start, Stop, Save and Open replay in the compact menu. Recording, compression, saving, file loading and playback all run in the viewer’s own browser. Capture reuses existing /api/map and /api/chat responses: no recording endpoints, server jobs, server-side files or increased polling frequency.
+
+Recordings include all received map objects regardless of camera, labels, layers or coalition filters. Unsaved data stay in this page’s memory. Save stops capture and generates a self-contained HTML download with an embedded viewer, icons, coast and compressed data (plain embedded data when compression is unavailable). Open replay reads files locally without uploading. Versioned JSON Lines contain top-level/per-object-ID deltas and full checkpoints every 60 changed frames; identical snapshots are skipped while elapsed time is retained. Capture stops at 24 hours, 100000 changed frames or 120 MiB raw data, keeping captured data available to save.
+
+Closing/reloading stops capture and loses unsaved data; the page attempts a save reminder and confirms before replacing an unsaved recording. During recording a dedicated local browser Worker takes over /api/map polling at the existing refresh interval, without duplicate page requests. Capture and delta encoding are independent of drawing: hidden pages skip map rendering and display the latest received sample on return. If Workers are unavailable or fail, captured data are retained and page polling resumes. Browsers may still freeze pages or sleep. A gap exceeding max(5 seconds, 3 refresh intervals) is reported, saved in the HTML and flagged during replay; missing samples cannot be recovered. Add the site to the browser’s always-active/no-sleep list for better reliability; background one-second capture is not guaranteed. Save before opening another replay so historical playback is not captured as live data.
+
+Playback supports play/pause, seeking, 0.5/1/2/4/8x and Return to live, retaining map navigation, selection, information and units. Live responses cannot overwrite replay frames. Replay chat is read-only. Received chat and viewed tiles are recorded. Missing tiles can load online or use Offline coast. Real object/player data in saved files must remain outside public source, packages and screenshots.
+
+Maintenance: web/replay.js, web/replay-media.js and web/replay-viewer.js are static client resources; Python only serves/fingerprints them and performs no recording/replay computations or file uploads. Restart the map service once for the new static route, then refresh browsers; no DCS restart is needed. Imports parse JSON only and validate compressed/decompressed bounds, schema, time order, checkpoints and completion.
+
+
+独立回放文件：保存得到的 .html 可以直接双击用浏览器打开，无需网页地图服务器运行；保留录制时的底图选择，优先使用内嵌瓦片、离线海岸和图标，不请求原地图服务器。也可从「录制 → 打开回放」载入 HTML 或旧的 .dcsmap.gz/.jsonl 数据文件。HTML 文件中的播放器在构建发布包时预先生成，不在录制时向服务器索取资源或上传文件。回放中正常的在线地形底图仍需互联网，选择离线海岸可完全离线查看。
+
+
+Standalone replay: double-click the saved .html in a browser even when the original map server is stopped. It embeds the viewer, icons and offline coast, with no requests to the original server. Open replay also accepts HTML and older .dcsmap.gz/.jsonl data files. The static viewer is compiled while building the package, not assembled by server-side recording operations. Choosing an online basemap still requires internet; Offline coast works without it.
+
+
+录制包含底图与聊天：底图下拉新增「DCS 原版」，通过 DCS Olympus 加载当前视野，保留原有底图选择。支持高加索、马里亚纳（含二战）、内华达、波斯湾、叙利亚、诺曼底、冷战德国；缺少对应图源时显示离线海岸，保留 Eagle Dynamics / DCS Olympus 归属。
+
+开始录制后保存已加载的当前视野及之后浏览的 PNG 瓦片，同一瓦片去重，不下载整张地图。HTML 内嵌这些图片，回放优先本地读取；缺少区域/缩放级别时联网加载原图源，断网或失败时显示离线海岸。联网补载不会修改原 HTML。底图最多 32 MiB、4096 张、每张不超过 2 MiB；并发上限 60。保存时最多等待 12 秒完成已发起请求，其余标记未保存，仍可导出单位和聊天。跨域、网络或容量造成的缺图会在录制菜单提示。
+
+聊天开始时保存已收到的历史，之后追加并去重，包含公开、阵营、私聊和进入服务器记录的网页消息，不受显示筛选影响。保存时间、发送人、正文、频道和接收方，排除发送令牌、待发队列及 API 凭据。Worker 接管原 /api/chat 轮询（聊天面板打开 1 秒、关闭 3 秒），避免与页面重复，故障时回退。聊天最多 8 MiB 或 20000 条，达到上限提示。已清除的历史、断线或冻结期间未收到的消息无法补回。
+
+回放聊天为只读，按相对采集时间随进度显示最近 200 条，支持筛选、中英切换和前后拖动；输入、发送禁用，不请求聊天 API。新格式 v2 保持 v1 导入兼容，旧文件没有聊天或瓦片时仍可回放。全部采集、编码、压缩、图片封装、保存、回放在浏览器本地执行；服务器不接收录制上传、不保存回放。文件可能含私聊、玩家信息，不随 GitHub、公开 ZIP 或发布截图分享。
+
+Recording with tiles and chat: DCS original is available in the basemap selector, loading only visible DCS Olympus tiles and retaining previous preferences. Sources cover Caucasus, Marianas (including WWII), Nevada, Persian Gulf, Syria, Normandy and Cold War Germany. Unsupported theatres use Offline coast. Eagle Dynamics / DCS Olympus attribution is retained.
+
+Start captures the current view and subsequently visited PNG tiles once, without whole-map downloads. Saved HTML embeds these images. Replay uses local tiles first, fetches missing regions/zoom levels from the fixed original provider, and falls back to Offline coast without connectivity or after failure. Online additions do not rewrite the original HTML. Limits: 32 MiB, 4096 tiles, 2 MiB per tile, 60 concurrent downloads. Save waits at most 12 seconds for initiated downloads, marks unfinished tiles as missing and still exports units/chat. Network, CORS and capacity failures are shown in the menu.
+
+Chat includes received history at Start and appends Public/Coalition/Private/server-confirmed web messages once, independently of display filters. It stores timestamps, sender, text, channel and recipient, excluding send tokens, pending outboxes and API credentials. The local Worker takes over existing /api/chat polling (1 second with chat open, 3 seconds closed), without duplicate page polling and with failure fallback. Limits are 8 MiB or 20000 messages with feedback. Cleared history and messages not received during connection loss/freezing cannot be recovered.
+
+Replay chat is read-only, showing the latest 200 messages received by the timeline position, with filters, language switching and backward/forward seeking. Inputs/sending are disabled and replay makes no chat API requests. Format v2 retains v1 import compatibility; older files without tiles/chat still work. Capture, encoding, compression, image embedding, saving and playback remain browser-local. No server recording uploads/storage. Recordings may include private chat and player details; keep them outside public GitHub, ZIPs and screenshots.
+
+
+底图资源策略：网页服务的 CSP 仅允许本站接口和已登记的 OpenStreetMap、OpenTopoMap、DCS Olympus 图源；图片允许 data:/blob:，Worker 允许本站和 blob:，以支持本地录制与回放。保持 object-src 和 frame-ancestors 为 none，不放开任意外域或内联脚本。若反向代理额外设置 CSP，也须允许这些实际使用的资源。修改后重启网页地图服务并按 Ctrl+F5 刷新，旧页面的策略不会自动更新。
+
+
+Resource policy: the HTTP CSP allows same-origin APIs and the registered OpenStreetMap, OpenTopoMap and DCS Olympus providers. Images may use data:/blob: and Workers may use same-origin/blob: for local capture and replay. object-src and frame-ancestors remain none; arbitrary external domains and inline scripts remain restricted. Any additional reverse-proxy CSP must allow the required resources too. Restart the map web service and press Ctrl+F5 after updating; already-open documents retain their previous policy.
+
+
+地图显示与本地录制更新：
+- 新访客默认使用 DCS 原版底图，浏览器已有底图偏好仍保留。瓦片下载并发上限改为 60，仅按当前视野请求，不预下载整库；实际速度取决于网络和图源。
+- 录制菜单为「开始 / 停止 / 保存」，回放入口仍在菜单内。「停止」结束本机地图和聊天采集，保留已有数据；「保存」随后导出 HTML。重新开始是新的录制，替换未保存数据前会确认。已在途的底图请求可完成并纳入本次文件。录制、保存和回放继续全部在访客浏览器本地进行。
+- 按指定 PNG 替换 26 类对象图标，结合 DCS 单位属性和型号识别；未知飞机、地面车辆、舰船分别使用战斗机、装甲车、驱逐舰图标。红方彩色部分统一为 #FF4F64，保留深色细节。标记使用阵营颜色圆点。
+- 「全图」根据当前战区的固定地理范围取景，不随远处移动单位或标记扩大。边界参考 DCS Olympus 固定提交 c3b23dc 的地图范围；未登记战区回退到机场范围，没有机场时采用非标记单位范围。仅改变全图取景，仍可手动缩放、平移及再次点击返回原视角。
+- 信息菜单顺序为「单位类型 → 显示内容 → 其他」，最后的「其他 → 标记」控制标记者和文字，全图也显示，文字保持无背景。关闭该项仅保留圆点；点选某个标记仍可查看它的姓名与正文。地图图层中的「标记」控制整个标记显示或隐藏。
+- 新 Hook 在标记创建时记录玩家名称，后续编辑不改写创建者；无法取得创建者（例如旧标记或没有可识别发起者）时显示「未知标记者」。只传公开显示名称，不新增 UCID、IP 或凭据字段。新字段随地图录制保留。更新实例 Scripts/Hooks/DCSMapTelemetry.lua 后需重启 DCS 才能加载；旧 Hook 仍可显示文字并通过型号匹配图标，姓名显示未知。
+
+
+机场对齐与显示调整：
+- 瓦片并发上限由 48 调整为 60；高加索全图收紧至主要战区，向外缩放到全图范围后停止，边界外平移受限。其他已登记战区沿用各自边界。
+- 修正 ELNYA、HandyWind 等民船和 Blitz_36-6700A 等卡车的型号匹配。SA-11 Buk LN 9A310M1 继续使用原防空导弹车图标。
+- 信息菜单最后的「其他」现在包含「标记」「机场」。机场开关仅控制机场/直升机坪图标，保留名称、跑道、停机坪轮廓和机位；地图图层中的机场项仍控制整层。偏好在本机浏览器保存，中英文可切换。
+- 新采集 Hook 直接通过 DCS coord.LOtoLL 输出经纬度，用于机场、机位、标记及其他对象；跑道输出两个端点的经纬度。优先使用这些坐标，旧快照仍使用已有投影换算。跑道宽度按 Web Mercator 比例补偿，停机坪轮廓使用机位周边 12 米范围的凸包，不再画屏幕横平竖直的外框。停机坪是机位周边示意范围，DCS 接口不提供真实铺装边界；底图版本差异仍可能造成局部偏差。
+- 标记创建事件没有 initiator 时，后续从同一标记面板读取创建者；支持面板提供的 author 名称。编辑者不覆盖创建者，无法可靠识别时仍显示未知，不按距离猜测或替换成在线玩家。旧任务中没有创建者的数据无法补全。
+- 已同步实例 Hook 后，须重启 DCS 加载新版 marks-roles-v2 geo-v1；仅重启网页地图不能让运行中的旧 Hook 输出新字段。网页按 Ctrl+F5 刷新。升级不自动重启 DCS，不中断当前任务。图标对照补回跑道、停机坪、机位、任务区域与任务机位预览，删除底部运行参数说明。

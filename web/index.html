@@ -4,14 +4,18 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>DCS 服务器地图</title>
-  <link rel="preconnect" href="https://a.tile.opentopomap.org" crossorigin>
-  <link rel="preconnect" href="https://tile.openstreetmap.org" crossorigin>
+  <link rel="preconnect" href="https://maps.dcsolympus.com" crossorigin>
   <link rel="stylesheet" href="/map.css">
   <script src="/i18n.js" defer></script>
+  <script src="/replay-media.js" defer></script>
+  <script src="/unit-icons.js" defer></script>
   <script src="/map.js" defer></script>
   <script src="/chat.js" defer></script>
+  <script src="/replay-viewer.js" defer></script>
+  <script src="/replay.js" defer></script>
 </head>
 <body>
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs><filter id="uniform-red" x="-50%" y="-50%" width="200%" height="200%" color-interpolation-filters="sRGB"><feColorMatrix type="saturate" values="0"/><feComponentTransfer><feFuncR type="discrete" tableValues="0 1 1 1 1"/><feFuncG type="discrete" tableValues="0 1 1 1 1"/><feFuncB type="discrete" tableValues="0 1 1 1 1"/></feComponentTransfer><feColorMatrix type="matrix" values="1 0 0 0 0  0 0.309804 0 0 0  0 0 0.392157 0 0  0 0 0 1 0"/><feDropShadow dx="0" dy="0" stdDeviation="1.1" flood-color="#23131c" flood-opacity="0.95"/></filter><filter id="airfield-red" x="-50%" y="-50%" width="200%" height="200%" color-interpolation-filters="sRGB"><feColorMatrix type="saturate" values="0"/><feComponentTransfer><feFuncR type="table" tableValues="0 1 1 1 1 1 1 1 1"/><feFuncG type="table" tableValues="0 0.309804 0.309804 0.309804 0.309804 0.309804 0.55 0.8 1"/><feFuncB type="table" tableValues="0 0.392157 0.392157 0.392157 0.392157 0.392157 0.6 0.82 1"/></feComponentTransfer><feDropShadow dx="0" dy="0" stdDeviation="1.1" flood-color="#23131c" flood-opacity="0.95"/></filter><filter id="farp-red" x="-50%" y="-50%" width="200%" height="200%" color-interpolation-filters="sRGB"><feColorMatrix type="saturate" values="0"/><feComponentTransfer><feFuncR type="table" tableValues="0 0 0 1 1"/><feFuncG type="table" tableValues="0 0 0 0.309804 0.309804"/><feFuncB type="table" tableValues="0 0 0 0.392157 0.392157"/></feComponentTransfer><feDropShadow dx="0" dy="0" stdDeviation="1.1" flood-color="#23131c" flood-opacity="0.95"/></filter><filter id="native-red" x="-50%" y="-50%" width="200%" height="200%" color-interpolation-filters="sRGB"><feColorMatrix type="saturate" values="0"/><feComponentTransfer><feFuncR type="table" tableValues="0 0 0 1 1"/><feFuncG type="table" tableValues="0 0 0 0.309804 0.309804"/><feFuncB type="table" tableValues="0 0 0 0.392157 0.392157"/></feComponentTransfer><feDropShadow dx="0" dy="0" stdDeviation="1.1" flood-color="#23131c" flood-opacity="0.95"/></filter><filter id="solid-blue" x="-50%" y="-50%" width="200%" height="200%"><feFlood flood-color="#52b6ff"/><feComposite in2="SourceGraphic" operator="in"/><feDropShadow dx="0" dy="0" stdDeviation="1.1" flood-color="#0b1925"/></filter><filter id="solid-red" x="-50%" y="-50%" width="200%" height="200%"><feFlood flood-color="#ff4f64"/><feComposite in2="SourceGraphic" operator="in"/><feDropShadow dx="0" dy="0" stdDeviation="1.1" flood-color="#0b1925"/></filter><filter id="solid-neutral" x="-50%" y="-50%" width="200%" height="200%"><feFlood flood-color="#d1dde6"/><feComposite in2="SourceGraphic" operator="in"/><feDropShadow dx="0" dy="0" stdDeviation="1.1" flood-color="#0b1925"/></filter><filter id="outline-red" x="-50%" y="-50%" width="200%" height="200%" color-interpolation-filters="sRGB"><feColorMatrix type="saturate" values="0"/><feComponentTransfer><feFuncR type="gamma" amplitude="1" exponent="0.55" offset="0"/><feFuncG type="gamma" amplitude="1" exponent="0.55" offset="0"/><feFuncB type="gamma" amplitude="1" exponent="0.55" offset="0"/></feComponentTransfer><feColorMatrix type="matrix" values="1 0 0 0 0  0 0.309804 0 0 0  0 0 0.392157 0 0  0 0 0 1 0"/><feDropShadow dx="0" dy="0" stdDeviation="1.1" flood-color="#23131c" flood-opacity="0.95"/></filter><filter id="ship-red" x="-50%" y="-50%" width="200%" height="200%" color-interpolation-filters="sRGB"><feColorMatrix type="saturate" values="0"/><feComponentTransfer><feFuncR type="linear" slope="1.25"/><feFuncG type="linear" slope="1.25"/><feFuncB type="linear" slope="1.25"/></feComponentTransfer><feColorMatrix type="matrix" values="1 0 0 0 0  0 0.309804 0 0 0  0 0 0.392157 0 0  0 0 0 1 0"/><feDropShadow dx="0" dy="0" stdDeviation="1.1" flood-color="#23131c" flood-opacity="0.95"/></filter></defs></svg>
   <header class="command-bar">
     <div class="server">
       <span id="connection-dot" aria-hidden="true"></span>
@@ -26,22 +30,23 @@
       <button type="button" id="chat-toggle" aria-expanded="false" aria-controls="chat-panel">聊天<span id="chat-unread" hidden></span></button>
       <button type="button" data-menu="layers" aria-expanded="false" aria-controls="layers-menu">地图图层</button>
       <button type="button" data-menu="objects" aria-expanded="false" aria-controls="objects-menu">地图对象</button>
+      <button type="button" data-menu="information" aria-expanded="false" aria-controls="information-menu">信息</button>
       <select id="basemap" aria-label="地形选择">
-        <option value="topo">地形</option>
-        <option value="street">道路</option>
+        <option value="dcs">Olympus源</option>
         <option value="local">离线海岸</option>
       </select>
       <span class="zoom-group" role="group" aria-label="地图缩放">
         <button type="button" id="minus" aria-label="缩小地图">−</button>
         <button type="button" id="plus" aria-label="放大地图">+</button>
       </span>
-      <button type="button" id="fit" aria-pressed="false">全图</button>
+      <button type="button" id="fit" title="全图：当前地图范围" aria-pressed="false">全图</button>
       <button type="button" data-menu="factions" aria-expanded="false" aria-controls="factions-menu">阵营</button>
       <select id="language-switch" aria-label="界面语言"><option value="zh">中文</option><option value="en">English</option></select>
     </nav>
     <div class="mission">
       <span class="mission-title"><small>当前任务</small><strong id="mission">正在读取任务</strong></span>
       <span id="status" role="status">读取中</span>
+      <button id="record-toggle" type="button" aria-expanded="false" aria-controls="record-menu"><i class="record-dot" aria-hidden="true" hidden></i><span>录制</span><span aria-hidden="true">▾</span></button>
     </div>
   </header>
   <main class="map-panel" aria-label="DCS 任务地图">
@@ -50,11 +55,39 @@
       <div id="tiles" aria-hidden="true"></div>
       <svg id="map" role="group" aria-label="DCS 交互地图" viewBox="0 0 1000 650" preserveAspectRatio="none"></svg>
     </div>
+    <section id="record-menu" class="record-menu" aria-labelledby="record-heading" hidden>
+      <div class="record-heading"><h2 id="record-heading">地图回放</h2><span>记录地图数据</span></div>
+      <div class="record-state"><span id="record-state">正在连接…</span><time id="record-elapsed">00:00:00</time></div>
+      <div class="record-actions"><button id="record-start" type="button" disabled>开始</button><button id="record-stop" type="button" disabled>停止</button><button id="record-save" type="button" disabled>保存</button></div>
+      <label class="replay-open" for="replay-file" tabindex="0">打开回放</label><input id="replay-file" type="file" accept=".html,.htm,.gz,.dcsmap,.jsonl" hidden>
+      <p id="record-health" role="status" aria-live="polite" hidden></p>
+      <p id="record-assets" role="status" hidden></p>
+      <p id="record-notice" role="status" aria-live="polite" hidden></p>
+    </section>
+    <section id="replay-bar" aria-label="回放控制" hidden>
+      <span id="replay-name"></span><span id="replay-warning" role="status" hidden></span><button id="replay-play" type="button">播放</button><time id="replay-time">00:00:00 / 00:00:00</time>
+      <input id="replay-seek" type="range" min="0" max="1" value="0" step="100" aria-label="回放进度">
+      <select id="replay-speed" aria-label="回放速度"><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option><option value="4">4×</option><option value="8">8×</option></select>
+      <button id="replay-live" type="button">返回实时</button>
+    </section>
     <div class="north" aria-label="北向朝上">N<span aria-hidden="true">↑</span></div>
     <div class="scale" id="scale"></div>
+    <section class="map-menu" id="information-menu" aria-labelledby="information-heading" hidden>
+      <div class="panel-heading"><h2 id="information-heading">信息</h2><span>可多选</span></div>
+      <details class="fold-group" data-fold="info/types"><summary>单位类型</summary><div class="fold-content"><label class="information-option"><input id="info-air" type="checkbox">空中</label><label class="information-option"><input id="info-ground" type="checkbox">地面</label><label class="information-option"><input id="info-ship" type="checkbox">舰船</label></div></details>
+      <details class="fold-group" data-fold="info/fields"><summary>显示内容</summary><div class="fold-content"><label class="information-option"><input id="info-name" type="checkbox" checked>名字</label><label class="information-option"><input id="info-altitude" type="checkbox" checked>高度</label><label class="information-option"><input id="info-speed" type="checkbox" checked>速度</label></div></details>
+      <details class="fold-group" data-fold="info/other"><summary>其他</summary><div class="fold-content"><label class="information-option"><input id="info-mark" type="checkbox" checked>标记</label><label class="information-option"><input id="info-animal" type="checkbox" checked>动物</label><label class="information-option"><input id="info-smoke" type="checkbox" checked>烟雾</label><label class="information-option"><input id="info-cargo" type="checkbox" checked>货箱</label><label class="information-option"><input id="info-weapon" type="checkbox" checked>武器</label></div></details>
+      <details class="fold-group" data-fold="info/icons">
+        <summary>图标</summary>
+        <div class="fold-content">
+          <label class="information-option"><input id="info-airport" type="checkbox" checked>机场</label>
+          <label class="information-option"><input id="info-helipad" type="checkbox" checked>停机坪</label>
+        </div>
+      </details>
+    </section>
     <section class="map-menu" id="players-menu" aria-labelledby="players-heading" hidden>
       <div class="panel-heading"><h2 id="players-heading">在线玩家</h2><span id="player-count"></span></div>
-      <ul class="player-roster" id="player-roster"></ul>
+      <div id="player-roster"></div>
       <p class="empty" id="player-empty">等待服务器玩家数据</p>
     </section>
     <section class="map-menu" id="layers-menu" aria-labelledby="layers-heading" hidden>
@@ -63,14 +96,6 @@
     </section>
     <section class="map-menu" id="objects-menu" aria-labelledby="objects-heading" hidden>
       <div class="panel-heading"><h2 id="objects-heading">地图对象</h2><span id="resultCount"></span></div>
-      <div class="object-categories" role="group" aria-label="对象分类">
-        <button type="button" data-object-category="all" aria-pressed="true">全部</button>
-        <button type="button" data-object-category="static" aria-pressed="false">静态物体</button>
-        <button type="button" data-object-category="helicopter" aria-pressed="false">直升机</button>
-        <button type="button" data-object-category="plane" aria-pressed="false">飞机</button>
-        <button type="button" data-object-category="vehicle" aria-pressed="false">车辆</button>
-        <button type="button" data-object-category="ship" aria-pressed="false">舰船</button>
-      </div>
       <label class="search">
         <span class="sr-only">搜索地图对象</span>
         <input id="search" type="search" placeholder="搜索地图对象">
@@ -83,8 +108,12 @@
       <label class="faction"><i class="dot red" aria-hidden="true"></i>红方<input type="checkbox" data-faction="1" checked></label>
       <label class="faction"><i class="dot neutral" aria-hidden="true"></i>中立<input type="checkbox" data-faction="0" checked></label>
     </section>
-    <section id="chat-panel" class="chat-panel" aria-labelledby="chat-heading" hidden>
-      <div class="panel-heading"><h2 id="chat-heading">服务器聊天</h2>
+    <section id="chat-panel" class="chat-panel" aria-label="服务器聊天" hidden>
+      <div class="panel-heading">
+        <div class="chat-view-tabs" role="tablist" aria-label="显示内容">
+          <button type="button" id="chat-view-tab" role="tab" aria-controls="chat-message-view" aria-selected="true">聊天</button>
+          <button type="button" id="combat-view-tab" role="tab" aria-controls="chat-combat-view" aria-selected="false" tabindex="-1">事件</button>
+        </div>
         <div class="chat-heading-actions">
           <div id="chat-filter-group" class="chat-filter-group">
             <button id="chat-filter-toggle" type="button" aria-expanded="false" aria-controls="chat-filter-menu">显示消息 <span aria-hidden="true">▾</span></button>
@@ -95,9 +124,20 @@
               <label><input id="chat-filter-private" type="checkbox" checked><i class="chat-filter-dot private" aria-hidden="true"></i><span>私聊消息</span></label>
             </div>
           </div>
+          <div id="combat-filter-group" class="chat-filter-group" hidden>
+            <button id="combat-filter-toggle" type="button" aria-expanded="false" aria-controls="combat-filter-menu">显示事件 <span aria-hidden="true">▾</span></button>
+            <div id="combat-filter-menu" class="chat-filter-menu" role="group" aria-label="显示事件" hidden>
+              <label><input type="checkbox" value="death" checked><span class="chat-channel combat-death">死亡</span></label>
+              <label><input type="checkbox" value="ejection" checked><span class="chat-channel combat-ejection">跳伞</span></label>
+              <label><input type="checkbox" value="crash" checked><span class="chat-channel combat-crash">坠毁</span></label>
+              <label><input type="checkbox" value="kill" checked><span class="chat-channel combat-kill">击杀</span></label>
+              <label><input type="checkbox" value="hit" checked><span class="chat-channel combat-hit">命中</span></label>
+            </div>
+          </div>
           <button id="chat-close" type="button" aria-label="关闭聊天">×</button>
         </div>
       </div>
+      <div id="chat-message-view" class="chat-view" role="tabpanel" aria-labelledby="chat-view-tab">
       <p id="chat-members"></p>
       <p id="chat-state">正在连接聊天…</p>
       <ol id="chat-list" aria-label="聊天记录"></ol>
@@ -120,12 +160,21 @@
         </div>
       </form>
       <p id="chat-notice" role="status" aria-live="polite"></p>
+      </div>
+      <div id="chat-combat-view" class="chat-view" role="tabpanel" aria-labelledby="combat-view-tab" hidden>
+        <p id="combat-state"></p>
+        <ol id="combat-list" aria-label="事件记录"></ol>
+        <p class="empty" id="combat-empty"></p>
+        <label class="chat-scroll"><input id="combat-autoscroll" type="checkbox" checked>自动滚动</label>
+      </div>
     </section>
     <div id="selection" hidden></div>
     <div id="attribution">
-      <span id="app-version">v1.1.1</span>
-      <a id="street-credit" href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a>
-      <a id="topo-credit" href="https://opentopomap.org">OpenTopoMap</a>
+      <span id="app-version">v1.2.0</span>
+      <a id="street-credit" href="https://www.openstreetmap.org/copyright" hidden>© OpenStreetMap contributors</a>
+      <a id="topo-credit" href="https://opentopomap.org" hidden>OpenTopoMap</a>
+      <span id="dcs-credit" hidden>© Eagle Dynamics · <a href="https://maps.dcsolympus.com/maps/">DCS Olympus</a></span>
+      <span id="basemap-note" hidden>该战区暂无 Olympus 底图，显示离线海岸</span>
       <a href="https://www.naturalearthdata.com">Natural Earth</a>
     </div>
   </main>

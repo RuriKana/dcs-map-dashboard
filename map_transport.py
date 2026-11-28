@@ -52,7 +52,7 @@ def _html(raw, versions):
 
 def html_resource(web):
     page = file_resource(web / 'index.html')
-    versions = tuple((name, file_resource(web / name).digest[:16]) for name in ('map.css', 'i18n.js', 'map.js', 'chat.js'))
+    versions = tuple((name, file_resource(web / name).digest[:16]) for name in ('map.css', 'i18n.js', 'unit-icons.js', 'map.js', 'chat.js', 'replay-media.js', 'replay.js', 'replay-viewer.js'))
     return _html(page.raw, versions)
 
 
