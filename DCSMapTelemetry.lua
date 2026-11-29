@@ -22,6 +22,10 @@ local rosterPrefix = logDir .. "DCSMapRoster."
 local sequence, nextAt, lastErrorAt = 0, 0, nil
 local rosterSequence, nextRosterAt = 0, 0
 local suspended = false
+local historyStarted = os.time()
+local historySession = tostring(historyStarted) .. "_" .. tostring({}):gsub("[^%w]", "")
+local combatGeneration, combatCursor, combatHistoryReady = 1, 0, false
+local combatStarted = historyStarted
 local function currentPauseState()
     if type(DCS.getPause) ~= "function" then return nil end
     local ok, value = pcall(DCS.getPause)
@@ -1576,7 +1580,7 @@ if not combat and world.event then
         local eventId = world.event[eventName]
         if eventId then kinds[eventId] = kind end
     end
-    local serial = _G.__DCSMapCombatSerial or 0
+    local serial = math.max(_G.__DCSMapCombatSerial or 0, _G.__DCSMapCombatCursor or 0)
     local feed = {rows = {}, first = serial + 1, serial = serial, players = {}, recent = {}}
 
     local function cleanText(value)
@@ -1641,8 +1645,7 @@ if not combat and world.event then
             first.side, enc(first.name), enc(first.model),
             second and second.side or "", second and enc(second.name) or "", second and enc(second.model) or "",
             first.id or "", second and second.id or "", sim}
-        feed.rows[(feed.serial - 1) % 200 + 1] = table.concat(row, "\t")
-        feed.first = math.max(feed.first, feed.serial - 199)
+        feed.rows[feed.serial] = table.concat(row, "\t")
     end
     if next(kinds) and pcall(world.addEventHandler, handler) then
         feed.handler = handler
@@ -1662,8 +1665,12 @@ if combat then
         if not next(history) then combat.recent[id] = nil end
     end
     out[#out + 1] = "COMBAT_READY"
+    -- Drop only the rows which the Hook has successfully written to disk.
+    local cursor = math.min(_G.__DCSMapCombatCursor or 0, combat.serial)
+    for id = combat.first, cursor do combat.rows[id] = nil end
+    combat.first = math.max(combat.first, cursor + 1)
     for id = combat.first, combat.serial do
-        out[#out + 1] = combat.rows[(id - 1) % 200 + 1]
+        out[#out + 1] = combat.rows[id]
     end
 end
 
@@ -1748,6 +1755,21 @@ local function report(now, err)
     if type(log) == "table" and type(log.write) == "function" then
         pcall(log.write, "DCSMapTelemetry", log.WARNING or 2, tostring(err))
     end
+end
+
+local function writeHistory(name, header, rows)
+    if not header and #rows == 0 then return true end
+    local file, openErr = io.open(logDir .. name, header and "wb" or "ab")
+    if not file then return nil, openErr or "无法打开 " .. name end
+    -- On retry separate a possible incomplete previous write from the new rows.
+    local payload = (header or "") .. "\n"
+    if #rows > 0 then payload = payload .. table.concat(rows, "\n") .. "\n" end
+    local written, writeErr = file:write(payload)
+    local closed, closeErr = file:close()
+    if fileOperationFailed(written, writeErr) or fileOperationFailed(closed, closeErr) then
+        return nil, writeErr or closeErr or "无法写入 " .. name
+    end
+    return true
 end
 
 local nonVehicleRoles = {observer=true, instructor=true, forward_observer=true, artillery_commander=true}
@@ -1958,20 +1980,37 @@ local function sample()
     if current ~= nil then paused = current end
     local okPrelude, prelude = pcall(nativeDatabasePrelude)
     if not okPrelude then prelude="" end
-    local ok, data, err = pcall(net.dostring_in, "server", prelude..smokePrelude(now)..mapSource)
+    local combatPrelude = "_G.__DCSMapCombatCursor=" .. combatCursor .. "\n"
+    local ok, data, err = pcall(net.dostring_in, "server", prelude..smokePrelude(now)..combatPrelude..mapSource)
     if not ok or type(data) ~= "string" then report(now, err or data); return end
     if prelude~="" then nativeDatabaseDirty=false end
     local missing = data:match("\nICON_CHECK\t%d+\t([^\n]+)")
     if missing and now>=nextNativeRetry then nativeDatabaseDirty=true;nextNativeRetry=now+60 end
     local terrain, body = data:match("^([^\n]*)\n?(.*)$")
     if not terrain then report(now, "任务层数据格式无效"); return end
+    local tagged = "\n" .. body .. "\n"
+    if tagged:find("\nCOMBAT_READY\n", 1, true) then
+        local rows, cursor = {}, combatCursor
+        tagged = tagged:gsub("\n(COMBAT\t[^\n]+)", function(row)
+            rows[#rows + 1] = row
+            cursor = tonumber(row:match("^COMBAT\t(%d+)\t")) or cursor
+            return ""
+        end)
+        local session = historySession .. "_" .. combatGeneration
+        local header = not combatHistoryReady and ("DCSCOMBAT1\t" .. session) or nil
+        local saved, historyErr = writeHistory("DCSMapCombatHistory", header, rows)
+        if saved then combatHistoryReady, combatCursor = true, cursor else report(now, historyErr) end
+        tagged = tagged:gsub("\nCOMBAT_READY\n", "\nCOMBAT_READY\t" .. session .. "\t" .. combatStarted .. "\n", 1)
+        body = tagged:sub(2, -2)
+    end
     local written, why = writeSnapshot(now, terrain, body)
     if not written then report(now, why) end
 end
 
 -- Chat text bridge: no evaluation of queued text.
-local chatSession = tostring(os.time()) .. "_" .. tostring({}):gsub("[^%w]", "")
+local chatSession = historySession
 local chatRows, chatResults, chatSequence, chatCounter = {}, {}, 0, 0
+local chatHistoryReady = false
 local chatNextAt, chatSending = 0, false
 local chatPeerKeys, chatPeerCounter = {}, 0
 local function chatSide(value)
@@ -2030,8 +2069,10 @@ local function chatPlayers()
     return players
 end
 local function chatPublish(stopped)
-    local rows = {table.concat({"DCSCHAT2", os.time(), chatSession, chatSequence, stopped and "STOPPED" or "ONLINE"}, "\t")}
-    for _, row in ipairs(chatRows) do rows[#rows + 1] = row end
+    local header = not chatHistoryReady and ("DCSCHATHISTORY1\t" .. chatSession) or nil
+    local saved, historyErr = writeHistory("DCSMapChatHistory", header, chatRows)
+    if saved then chatHistoryReady, chatRows = true, {} else report(os.time(), historyErr) end
+    local rows = {table.concat({"DCSCHAT3", os.time(), chatSession, chatSequence, stopped and "STOPPED" or "ONLINE"}, "\t")}
     for _, row in ipairs(chatResults) do rows[#rows + 1] = row end
     if not stopped then
         for _, player in ipairs(chatPlayers()) do
@@ -2046,7 +2087,6 @@ local function chatAdd(name, message, source, requestId, channel, target)
     chatRows[#chatRows + 1] = table.concat({"M", chatSession .. "_" .. chatCounter, os.time(), source,
         encode(tostring(name or "服务器"):sub(1, 200)), encode(tostring(message or ""):sub(1, 2000)), requestId or "",
         channel or "public", encode(target or "")}, "\t")
-    while #chatRows > 200 do table.remove(chatRows, 1) end
     chatPublish(false)
 end
 local function chatAcknowledge(id, state)
@@ -2157,6 +2197,8 @@ end
 
 
 local function resetCombat()
+    combatGeneration, combatCursor, combatHistoryReady = combatGeneration + 1, 0, false
+    combatStarted = os.time()
     pcall(net.dostring_in, "server", [[
         local combat = _G.__DCSMapCombatFeed
         if combat then
@@ -2212,5 +2254,5 @@ DCS.setUserCallbacks({
 })
 
 if type(log) == "table" and type(log.write) == "function" then
-    pcall(log.write, "DCSMapTelemetry", log.INFO or 3, "Loaded telemetry pause-state-v2 chat-v4 marks-roles-v4 geo-v1 native-icons-v3 cargo-v1 weapons-v2 roster-v3 smoke-v2 bullseye-v1 combat-feed-v2")
+    pcall(log.write, "DCSMapTelemetry", log.INFO or 3, "Loaded telemetry pause-state-v2 chat-v5 marks-roles-v4 geo-v1 native-icons-v3 cargo-v1 weapons-v2 roster-v3 smoke-v2 bullseye-v1 combat-feed-v3")
 end

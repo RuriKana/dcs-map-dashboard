@@ -78,7 +78,7 @@
       if(!Number.isFinite(message.timestamp) || [message.id,message.name,message.message,message.target].some(s=>s.length>8000))continue;
       const entry={t:Math.max(messages.at(-1)?.t||0,Math.min(86400000,Math.max(0,at-startedAt))),message};
       const size=encoder.encode(JSON.stringify(entry)).byteLength;
-      if(chatBytes+size>CHAT_LIMIT || messages.length>=20000){chatLimited=true;break;}
+      if(chatBytes+size>CHAT_LIMIT){chatLimited=true;break;}
       seen.add(key);messages.push(entry);chatBytes+=size;
     }
     event();

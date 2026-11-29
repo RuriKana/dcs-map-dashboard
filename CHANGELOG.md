@@ -1,5 +1,19 @@
 # 更新记录 / Changelog
 
+## v1.2.1 — 2026-11-29
+
+- 中文：网页服务在后台检查 DCS 进程状态。地图和聊天接口读取缓存，避免 Windows 状态查询超时造成周期性停顿及录制采集间断。
+- English: DCS process checks now run in the background. Map and chat requests use cached status so Windows query timeouts do not stall live updates or recording.
+
+- 中文：「信息 → 其他」新增陆地机场和停机坪名称开关。默认显示名称，可分别关闭，图标及详情独立保留。新导出的独立回放也支持这两个开关。
+- English: Info → Other adds separate land airfield and helipad name toggles. Names are enabled by default, with independent icons and details. Newly exported standalone replays support both toggles.
+
+- 中文：服务器名称旁分两行显示在线玩家与在座玩家机、地图对象与起降点。更新时间移至右上角「当前任务」左侧。
+- English: The server header shows online players and occupied aircraft on the first row, then map objects and airfields on the second. The update time appears beside Current mission.
+
+- 中文：取消聊天和事件面板的 200 条显示与采集上限。聊天保留本次 DCS 运行期间的记录，事件保留当前任务的记录。回放可查看截至当前位置的全部已保存记录。
+- English: Removed the 200-row cap in chat and events. Chat history covers the current DCS session. Event history covers the current mission. Replays show all saved records up to the current position.
+
 ## v1.2.0 — 2026-11-29
 
 - 中文：实时地图默认使用「Olympus源」，也可选「离线海岸」。原地形、道路底图作为旧回放兼容图源。

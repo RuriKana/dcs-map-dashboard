@@ -22,7 +22,7 @@
       <strong id="server-name">DCS 服务器</strong>
       <div class="server-context" aria-label="地图状态">
         <small id="description"></small>
-        <small id="updated" hidden></small>
+        <small id="description-counts" hidden></small>
       </div>
     </div>
     <nav class="map-toolbar" aria-label="地图工具">
@@ -44,7 +44,10 @@
       <select id="language-switch" aria-label="界面语言"><option value="zh">中文</option><option value="en">English</option></select>
     </nav>
     <div class="mission">
-      <span class="mission-title"><small>当前任务</small><strong id="mission">正在读取任务</strong></span>
+      <span class="mission-title">
+        <span class="mission-meta"><small id="updated" hidden></small><small>当前任务</small></span>
+        <strong id="mission">正在读取任务</strong>
+      </span>
       <span id="status" role="status">读取中</span>
       <button id="record-toggle" type="button" aria-expanded="false" aria-controls="record-menu"><i class="record-dot" aria-hidden="true" hidden></i><span>录制</span><span aria-hidden="true">▾</span></button>
     </div>
@@ -76,7 +79,18 @@
       <div class="panel-heading"><h2 id="information-heading">信息</h2><span>可多选</span></div>
       <details class="fold-group" data-fold="info/types"><summary>单位类型</summary><div class="fold-content"><label class="information-option"><input id="info-air" type="checkbox">空中</label><label class="information-option"><input id="info-ground" type="checkbox">地面</label><label class="information-option"><input id="info-ship" type="checkbox">舰船</label></div></details>
       <details class="fold-group" data-fold="info/fields"><summary>显示内容</summary><div class="fold-content"><label class="information-option"><input id="info-name" type="checkbox" checked>名字</label><label class="information-option"><input id="info-altitude" type="checkbox" checked>高度</label><label class="information-option"><input id="info-speed" type="checkbox" checked>速度</label></div></details>
-      <details class="fold-group" data-fold="info/other"><summary>其他</summary><div class="fold-content"><label class="information-option"><input id="info-mark" type="checkbox" checked>标记</label><label class="information-option"><input id="info-animal" type="checkbox" checked>动物</label><label class="information-option"><input id="info-smoke" type="checkbox" checked>烟雾</label><label class="information-option"><input id="info-cargo" type="checkbox" checked>货箱</label><label class="information-option"><input id="info-weapon" type="checkbox" checked>武器</label></div></details>
+      <details class="fold-group" data-fold="info/other">
+        <summary>其他</summary>
+        <div class="fold-content">
+          <label class="information-option"><input id="info-mark" type="checkbox" checked>标记</label>
+          <label class="information-option"><input id="info-animal" type="checkbox" checked>动物</label>
+          <label class="information-option"><input id="info-smoke" type="checkbox" checked>烟雾</label>
+          <label class="information-option"><input id="info-cargo" type="checkbox" checked>货箱</label>
+          <label class="information-option"><input id="info-weapon" type="checkbox" checked>武器</label>
+          <label class="information-option"><input id="info-airportName" type="checkbox" checked>机场</label>
+          <label class="information-option"><input id="info-helipadName" type="checkbox" checked>停机坪</label>
+        </div>
+      </details>
       <details class="fold-group" data-fold="info/icons">
         <summary>图标</summary>
         <div class="fold-content">
@@ -170,7 +184,7 @@
     </section>
     <div id="selection" hidden></div>
     <div id="attribution">
-      <span id="app-version">v1.2.0</span>
+      <span id="app-version">v1.2.1</span>
       <a id="street-credit" href="https://www.openstreetmap.org/copyright" hidden>© OpenStreetMap contributors</a>
       <a id="topo-credit" href="https://opentopomap.org" hidden>OpenTopoMap</a>
       <span id="dcs-credit" hidden>© Eagle Dynamics · <a href="https://maps.dcsolympus.com/maps/">DCS Olympus</a></span>

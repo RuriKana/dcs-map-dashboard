@@ -373,19 +373,20 @@ function rowIcon(record, useFactionColor) {
   return image;
 }
 
-function symbol(record, marker) {
+function landAirfieldKind(record, icon) {
+  if (record.layer === "airport") return record.type === "机场" ? "airport" : "helipad";
+  if (record.layer === "static" && icon === "P91000022") return "helipad";
+  return null;
+}
+
+function symbol(record, marker, icon, airfieldKind) {
   const color = record.layer === "parking" ? "#ffde71"
     : signals[factionClass(record)];
   if (record.layer === "mark") {
     marker.append(drawNode("circle", {r:6,fill:color,stroke:"#112330","stroke-width":1.5}));
     return color;
   }
-  const icon = iconFor(record);
-  if (record.layer === "airport") {
-    if (!(record.type === "机场" ? information.airport : information.helipad)) return color;
-  } else if (!information.helipad && record.layer === "static" && icon === "P91000022") {
-    return color;
-  }
+  if (airfieldKind && !information[airfieldKind]) return color;
   if (icon) {
     const rotate = ["aircraft", "ship", "vehicle"].includes(record.layer)
       || (record.layer === "weapon" && record.air);
@@ -484,7 +485,11 @@ function appendDetailMeasurement(line, value, quantity) {
   };
   line.append(measurement.value + " ", unit);
 }
-const informationDefaults = {air:false, ground:false, ship:false, name:true, altitude:true, speed:true, mark:true, airport:true, helipad:true, animal:true, smoke:true, cargo:true, weapon:true};
+const informationDefaults = {
+  air:false, ground:false, ship:false, name:true, altitude:true, speed:true,
+  mark:true, animal:true, smoke:true, cargo:true, weapon:true,
+  airport:true, helipad:true, airportName:true, helipadName:true,
+};
 const information = {...informationDefaults};
 const unitLabelEntries = [];
 try {
@@ -524,8 +529,9 @@ function informationLines(record) {
   return lines;
 }
 function renderUnitInformation(entry) {
-  const {group, record, color, fallback} = entry;
+  const {group, record, color, fallback, airfieldKind} = entry;
   group.replaceChildren();
+  if (airfieldKind && !information[airfieldKind + "Name"]) return;
   if (record.layer === "mark") {
     if (!information.mark && record.id !== selection) return;
     const author = typeof record.author === "string" && record.author ? record.author : t("未知标记者");
@@ -681,11 +687,13 @@ function draw() {
     const m=drawNode("g",{class:"marker",transform:"translate("+x+" "+y+")",tabindex:"0",role:"button","aria-label":r.name+" "+detail(r)});
     m.append(drawNode("title",{},r.name+" · "+detail(r)));
     if(chosen)m.append(drawNode("circle",{r:13,fill:"none",stroke:"#f5faff","stroke-width":2}));
-    const color=symbol(r,m);
+    const icon = iconFor(r);
+    const airfieldKind = landAirfieldKind(r, icon);
+    const color = symbol(r, m, icon, airfieldKind);
     const showLabel = chosen || r.layer === "bullseye" || (r.layer !== "ship" && (r.layer === "airport"
       || (r.layer === "parking" && view.mpp < 6) || (view.mpp < 45 && active.length < 400)));
     const group = drawNode("g", {class:"unit-information", "pointer-events":"none"});
-    const entry = {group, record:r, color, fallback:showLabel ? (chosen ? selectedUnitName(r) : r.name) : null};
+    const entry = {group, record:r, color, airfieldKind, fallback:showLabel ? (chosen ? selectedUnitName(r) : r.name) : null};
     unitLabelEntries.push(entry);
     renderUnitInformation(entry);
     m.append(group);
@@ -841,14 +849,24 @@ function renderDashboard(d) {
     $("connection-dot").classList.toggle("paused",paused);
     $("status").classList.toggle("offline",stopped);
     $("status").textContent=stopped?t("服务器未开启"):paused?t("服务器已暂停"):d.loading?t("任务加载中"):d.live?t("实时连接"):d.missionStopped?t("任务预览"):stale?t("遥测离线"):t("任务预览");
-    $("updated").hidden=false;
-    $("updated").textContent = stopped ? t("网页服务运行中 · 等待服务器启动") : d.timestamp ? t("更新于 ") + updateTimeFormatter.format(d.timestamp * 1000) : t("等待服务器数据");
+    const updated = $("updated");
+    updated.hidden = stopped || !d.timestamp;
+    updated.textContent = updated.hidden ? "" : t("更新于 ") + updateTimeFormatter.format(d.timestamp * 1000);
+    updated.title = updated.textContent;
     geographic=d.geographic;runways=d.runways;aprons=d.aprons;
-    $("description").textContent=window.DCSi18n.apiText(d.warning)||(d.live?
-      d.players.length+t(" 架在座玩家机 · ")+d.units.length+t(" 个其他地图对象 · ")+d.airbases.length+t(" 个起降点")+
-      (d.airbasesFromMission?t(" · 机场采用任务初始数据"):"")+
-      (d.unitsUnavailable||!d.expanded?t(" · 部分遥测待上线"):"")
-      : t("任务开局预览 · ")+d.airbases.length+t(" 个起降点 · 仅显示开局激活的单位"));
+    const connected = Array.isArray(d.playerRoster) ? d.playerRoster.length : stopped ? 0 : "—";
+    const description = $("description");
+    description.textContent = window.DCSi18n.apiText(d.warning) ||
+      t("{players}位玩家·{aircraft}架在座玩家机", {players:connected, aircraft:d.players.length});
+    description.title = description.textContent;
+    const counts = $("description-counts");
+    const detail = t("{objects}个地图对象·{airfields}个起降点", {objects:d.units.length, airfields:d.airbases.length});
+    counts.hidden = false;
+    counts.textContent = detail
+      + (d.live && d.airbasesFromMission ? t(" · 机场采用任务初始数据") : "")
+      + (d.live && (d.unitsUnavailable || !d.expanded) ? t(" · 部分遥测待上线") : "");
+    counts.title = d.live ? counts.textContent
+      : t("任务开局预览 · ") + d.airbases.length + t(" 个起降点 · 仅显示开局激活的单位");
     airportFactions = new Map(d.airbases.map(airport => [airport.id, airport.side]));
     records = mapRecords(d, airportFactions);
     window.DCSMapIconAudit = window.DCSUnitIcons?.audit(records);
@@ -894,6 +912,8 @@ function renderUnavailable(){
     $("status").classList.remove("live", "paused", "offline");$("connection-dot").classList.remove("live", "paused");
     $("status").textContent=t("网页服务不可用");
     $("description").textContent=t("正在等待本机地图服务。");
+    $("description").title=$("description").textContent;
+    $("description-counts").hidden=true;
 }
 window.DCSi18n.onChange(() => {
   fmt = new Intl.NumberFormat(window.DCSi18n.locale, {maximumFractionDigits:1});

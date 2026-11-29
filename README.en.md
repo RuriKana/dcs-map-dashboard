@@ -1,8 +1,8 @@
 # DCS Map Dashboard
 
-Current version: **v1.2.0** · [Bilingual changelog](CHANGELOG.md)
+Current version **v1.2.1** · [Bilingual changelog](CHANGELOG.md)
 
-This update adds browser-local recording and replay, a combat event feed, Bullseye, Cargo, Animals and Smoke layers, and unit information filters. The Olympus source is the default basemap and supports nearby tile preloading and retries. Land airfield and helipad icons have separate toggles.
+v1.2.1 fixes periodic remote stalls caused by DCS status checks, removes the 200-entry cap on chat and events, revises the header, and adds separate airfield and helipad name toggles. Olympus remains the default basemap source.
 
 [简体中文](README.md) | **English**
 
@@ -19,7 +19,7 @@ Screenshots use a demo mission and fictional names without private server or pla
 - Player roster, click-to-locate, object search, layer and coalition filters.
 - Aircraft, helicopters, vehicles, trains, ships, airfields, parking, static objects, map marks and weapons.
 - Olympus source and offline coast basemaps. Older replays retain their recorded basemaps.
-- Separate airfield and helipad icon toggles, runway and parking details, and MGRS coordinates.
+- Independent name and icon toggles for land airfields and helipads, plus runway and parking details and MGRS coordinates.
 - Speed in knots for moving objects; no speed for fixed objects. Missile symbols rotate with flight direction.
 - Paused, DCS-not-running, loading and stale telemetry states; initial mission previews when live data is unavailable.
 - Background startup closes the launcher window. A separate script stops only the map service.
@@ -125,11 +125,11 @@ No project-wide license has been selected for the original work. Public visibili
 
 ## Server chat
 
-The 聊天 (Chat) toolbar button opens the chat panel vertically centered on the left side of the map with the latest 200 messages, local times, names, channel badges and available recipient details. Public, coalition and private messages are visible to every map viewer, marked as public, coalition with sender side, or private with recipient. Unavailable channel/side information is explicitly unknown. Recording starts when the updated Hook loads; DCS restarts clear the current session, without importing old chat.
+The 聊天 (Chat) toolbar button opens the chat panel vertically centered on the left side of the map with all chat from the current DCS session, local times, names, channel badges and available recipient details. Public, coalition and private messages are visible to every map viewer, marked as public, coalition with sender side, or private with recipient. Unavailable channel/side information is explicitly unknown. Recording starts when the updated Hook loads; DCS restarts clear the current session, without importing old chat.
 
 Every visitor may send public, coalition or private messages without signing in. In DCS, the prefix follows each recipient’s DCS client language: `[网页消息]` for Chinese, `[Web Message]` for other or unknown languages. The body is unchanged and the browser language has no effect. Public messages go to everyone; coalition messages are individually delivered only to currently connected red or blue players; private messages go to the selected online recipient. Each message is 1–200 characters, without line breaks/control characters. Limits: one message per source IP per SAMPLE_INTERVAL from the selected profile’s Hook (default 1 second, range 1–300; restart the map after changing it), one globally per second, and 20 pending requests. The UI waits for Hook confirmation. Accepted by DCS means the send API accepted the message, not a delivery receipt from every player. Unprocessed requests expire after 15 seconds and are not automatically resent. Sending is disabled while the server/Hook is unavailable. Update the installed Hook and restart DCS to enable chat.
 
-Chat snapshots and temporary outbox files are stored as DCSMapChat.* and DCSMapChatSend.* in the selected profile's Logs. Never publish them. Messages are parsed strictly as text, never evaluated as Lua. Same-origin checks and a separate chat token prevent cross-site submissions while allowing every viewer to send. Shutdown permissions are unchanged.
+The selected profile stores chat history in Logs/DCSMapChatHistory, chat state in DCSMapChat.* and pending messages in DCSMapChatSend.*. Current-mission events are in DCSMapCombatHistory. Update the web app and the active profile Hook, then restart DCS. Keep these runtime files local. Messages are parsed strictly as text, never evaluated as Lua. Same-origin checks and a separate chat token prevent cross-site submissions while allowing every viewer to send. Shutdown permissions are unchanged.
 
 
 Icon reference: `地图图标对照.png` uses the current map assets and colors, with separate rows for aircraft, helicopters, ships, vehicles, trains, airfields, missiles, marks and static objects. Specific aircraft, ship and vehicle classes can use different symbols.
@@ -187,7 +187,7 @@ Start captures the current view and subsequently visited PNG tiles once, without
 
 Chat includes received history at Start and appends Public/Coalition/Private/server-confirmed web messages once, independently of display filters. It stores timestamps, sender, text, channel and recipient, excluding send tokens, pending outboxes and API credentials. The local Worker takes over existing /api/chat polling (1 second with chat open, 3 seconds closed), without duplicate page polling and with failure fallback. Limits are 8 MiB or 20000 messages with feedback. Cleared history and messages not received during connection loss/freezing cannot be recovered.
 
-Replay chat is read-only, showing the latest 200 messages received by the timeline position, with filters, language switching and backward/forward seeking. Inputs/sending are disabled and replay makes no chat API requests. Format v2 retains v1 import compatibility; older files without tiles/chat still work. Capture, encoding, compression, image embedding, saving and playback remain browser-local. No server recording uploads/storage. Recordings may include private chat and player details; keep them outside public GitHub, ZIPs and screenshots.
+Replay chat is read-only, showing all saved messages up to the current timeline position, with filters, language switching and backward/forward seeking. Inputs/sending are disabled and replay makes no chat API requests. Format v2 retains v1 import compatibility; older files without tiles/chat still work. Capture, encoding, compression, image embedding, saving and playback remain browser-local. No server recording uploads/storage. Recordings may include private chat and player details; keep them outside public GitHub, ZIPs and screenshots.
 
 
 Resource policy: the HTTP CSP allows same-origin APIs and the registered OpenStreetMap, OpenTopoMap and DCS Olympus providers. Images may use data:/blob: and Workers may use same-origin/blob: for local capture and replay. object-src and frame-ancestors remain none; arbitrary external domains and inline scripts remain restricted. Any additional reverse-proxy CSP must allow the required resources too. Restart the map web service and press Ctrl+F5 after updating; already-open documents retain their previous policy.

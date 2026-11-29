@@ -3,7 +3,7 @@
   const el = id => document.getElementById(id), t = (...args) => window.DCSi18n.t(...args);
   const toggle = el("record-toggle"), menu = el("record-menu"), notice = el("record-notice");
   let status = {recording:false, id:"", elapsed:0, frames:0, reason:"", gaps:[]}, busy = false, noticeKey = "";
-  let replay = null, active = false, playing = false, position = 0, frameIndex = -1, raf = null, tickAt = null;
+  let replay = null, active = false, playing = false, position = 0, frameIndex = -1, shownChatCount = -1, raf = null, tickAt = null;
   let chunks = [], downloaded = true, latest = null, recordClock = 0;
   let sampler = null, workerURL = "", localEngine = null, recovery = null, ownsPolling = false, finishWorker = null;
   let fallbackMode = false;
@@ -46,10 +46,13 @@
           const patch = {}, collections = {};
           for (const [key,value] of Object.entries(data)) {
             if (JSON.stringify(value) === JSON.stringify(previous[key])) continue;
-            if (["units","players","airbases","parking"].includes(key) && Array.isArray(value) && Array.isArray(previous[key])) {
+            if (["units","players","airbases","parking","combatEvents"].includes(key) && Array.isArray(value) && Array.isArray(previous[key])) {
               const old = new Map(previous[key].map(record => [record.id,record])), current = new Map(value.map(record => [record.id,record]));
               const change = {upsert:value.filter(record => JSON.stringify(record) !== JSON.stringify(old.get(record.id))), remove:[...old.keys()].filter(id => !current.has(id))};
-              if (JSON.stringify([...old.keys()]) !== JSON.stringify([...current.keys()])) change.order = [...current.keys()];
+              const naturalOrder = [...old.keys()].filter(id => current.has(id));
+              for (const id of current.keys()) if (!old.has(id)) naturalOrder.push(id);
+              const order = [...current.keys()];
+              if (order.some((id,index) => id !== naturalOrder[index])) change.order = order;
               collections[key] = change;
             } else patch[key] = value;
           }
@@ -268,7 +271,7 @@
       const validActor = actor => actor && [0, 1, 2].includes(actor.side)
         && typeof actor.name === "string" && actor.name.length <= 512
         && typeof actor.type === "string" && actor.type.length > 0 && actor.type.length <= 512;
-      if (!Array.isArray(data.combatEvents) || data.combatEvents.length > 200
+      if (!Array.isArray(data.combatEvents)
           || data.combatEvents.some(event => !event || !["hit", "kill", "death", "ejection", "crash"].includes(event.kind)
             || typeof event.id !== "string" || !/^(?:log-)?[0-9]{1,11}-[0-9]{1,16}$/.test(event.id)
             || !Number.isInteger(event.timestamp) || event.timestamp <= 0 || event.timestamp >= 1e11
@@ -300,8 +303,9 @@
       if (typeof frame.collections !== "object" || Array.isArray(frame.collections)) throw Error("回放地图数据无效");
       for (const [key,change] of Object.entries(frame.collections)) {
         if (key === "waypoints") continue; // Ignore removed legacy overlay in old local recordings.
-        if (!["units","players","airbases","parking"].includes(key) || !Array.isArray(data[key]) || !change
-            || !Array.isArray(change.upsert) || !Array.isArray(change.remove) || change.upsert.length>50000 || change.remove.length>50000
+        if (!["units","players","airbases","parking","combatEvents"].includes(key) || !Array.isArray(data[key]) || !change
+            || !Array.isArray(change.upsert) || !Array.isArray(change.remove)
+            || (key !== "combatEvents" && (change.upsert.length>50000 || change.remove.length>50000))
             || !change.upsert.every(record=>record && typeof record.id==="string") || !change.remove.every(id=>typeof id==="string")) throw Error("回放地图数据无效");
         const records = new Map(data[key].map(record=>[record.id,record]));
         for(const id of change.remove) records.delete(id);
@@ -365,7 +369,7 @@
           if(assetBytes>32*1024*1024+8192)throw Error("回放文件过大");
           tileKeys.add(value.tile.key);tiles.push(value.tile);
         }else{
-          if(!window.DCSReplayMedia?.validateChat(value.chat) || chat.length>=20000 || value.chat.t<(chat.at(-1)?.t||0))throw Error("回放格式无效或文件不完整");
+          if(!window.DCSReplayMedia?.validateChat(value.chat) || value.chat.t<(chat.at(-1)?.t||0))throw Error("回放格式无效或文件不完整");
           chatBytes+=new TextEncoder().encode(JSON.stringify(value.chat)).byteLength;
           if(chatBytes>8*1024*1024)throw Error("回放文件过大");
           chat.push(value.chat);
@@ -408,7 +412,10 @@
     el("status").classList.remove("live", "paused", "offline"); el("status").classList.add("replaying");
     el("status").textContent = t("地图回放");
     el("connection-dot").classList.remove("live", "paused");
-    el("updated").textContent = t("回放时间 ") + clock(position);
+    const updated = el("updated");
+    updated.hidden = false;
+    updated.textContent = t("回放时间 ") + clock(position);
+    updated.title = updated.textContent;
     el("replay-warning").hidden = !replay?.gaps.length;
     el("replay-warning").textContent = t("部分时段采集中断");
   }
@@ -427,7 +434,10 @@
     const messages=replay.assets.chat;
     let low=0,high=messages.length;
     while(low<high){const middle=(low+high)>>1;if(messages[middle].t<=position)low=middle+1;else high=middle;}
-    window.DCSChatUI?.showReplay(messages.slice(Math.max(0,low-200),low));
+    if (low !== shownChatCount) {
+      shownChatCount = low;
+      window.DCSChatUI?.showReplay(messages.slice(0,low));
+    }
   }
   function play(value) {
     playing = Boolean(value && active);
@@ -455,7 +465,7 @@
     play(false); busy = true; controls(); message("正在读取回放…");
     try {
       const parsed = await readReplay(file);
-      replay = parsed; active = true; frameIndex = -1; document.body.classList.add("replay-active");
+      replay = parsed; active = true; frameIndex = -1; shownChatCount = -1; document.body.classList.add("replay-active");
       window.DCSReplayMedia?.setReplay(parsed.assets);
       window.DCSMapUI.replayBasemap?.(parsed.assets.media?.mode||"local");
       el("replay-bar").hidden = false; el("replay-name").textContent = parsed.name; el("replay-name").title = parsed.name;

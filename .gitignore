@@ -28,6 +28,7 @@ AGENTS.md
 Thumbs.db
 
 DCSMapChat*
+DCSMapCombatHistory*
 
 *.dcsmap.gz
 *.dcsmap.jsonl

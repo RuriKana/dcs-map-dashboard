@@ -1,6 +1,7 @@
 """Public chat bridge. Text files only: never execute input as Lua or commands."""
 from pathlib import Path
 from urllib.parse import unquote, quote
+from map_transport import HistoryLog
 import json
 import re
 import secrets
@@ -13,6 +14,14 @@ class ChatError(Exception):
         self.status, self.message, self.retry_after = status, message, retry_after
 
 
+def parse_message(fields):
+    if len(fields) != 9 or fields[0] != 'M':
+        return None
+    return dict(id=fields[1], timestamp=int(fields[2]), source=fields[3],
+                name=unquote(fields[4])[:200], message=unquote(fields[5])[:2000], requestId=fields[6],
+                channel=fields[7], target=unquote(fields[8])[:200])
+
+
 class ChatBridge:
     def __init__(self, profile, running, sample_interval=1):
         if type(sample_interval) is not int or not 1 <= sample_interval <= 300:
@@ -21,10 +30,11 @@ class ChatBridge:
         self.logs = Path(profile) / 'Logs'
         self.running = running
         self.lock = threading.Lock()
+        self.history = HistoryLog()
         self.clients = {}
         self.last_send = float("-inf")
 
-    def snapshot(self):
+    def snapshot(self, include_history=True):
         candidates = []
         for slot in (1, 2):
             try:
@@ -33,7 +43,7 @@ class ChatBridge:
                     continue
                 lines = path.read_text(encoding='utf-8', errors='replace').splitlines()
                 header = lines[0].split('\t')
-                if len(header) != 5 or header[0] not in ('DCSCHAT1', 'DCSCHAT2') or lines[-1] != 'DONE':
+                if len(header) != 5 or header[0] not in ('DCSCHAT1', 'DCSCHAT2', 'DCSCHAT3') or lines[-1] != 'DONE':
                     continue
                 at, sequence = int(header[1]), int(header[3])
                 if not re.fullmatch(r'[A-Za-z0-9_-]{1,80}', header[2]):
@@ -41,25 +51,25 @@ class ChatBridge:
                 rows, results, players = [], [], []
                 for line in lines[1:-1]:
                     fields = line.split('\t')
-                    if len(fields) == 9 and fields[0] == 'M':
-                        rows.append(dict(id=fields[1], timestamp=int(fields[2]), source=fields[3],
-                                         name=unquote(fields[4])[:200], message=unquote(fields[5])[:2000], requestId=fields[6],
-                                         channel=fields[7], target=unquote(fields[8])[:200]))
+                    if include_history and (message := parse_message(fields)):
+                        rows.append(message)
                     elif len(fields) == 3 and fields[0] == 'A':
                         results.append({'id': fields[1], 'status': fields[2]})
                     elif len(fields) == 5 and fields[0] == 'P' and fields[1].isdigit() and fields[3] in ('0', '1', '2'):
                         players.append({'id': int(fields[1]), 'name': unquote(fields[2])[:200],
                                         'side': int(fields[3]), 'key': fields[4]})
-                candidates.append((sequence, path.stat().st_mtime_ns, at, header[2], header[4], rows[-200:], results[-50:], players, header[0]))
+                candidates.append((sequence, path.stat().st_mtime_ns, at, header[2], header[4], rows, results[-50:], players, header[0]))
             except (OSError, ValueError, IndexError):
                 continue
         if not candidates:
             return {'sendInterval': self.send_interval, 'ready': False, 'messages': [], 'results': [], 'players': [], 'channels': False, 'session': '', 'reason': '等待新版聊天 Hook，请更新并重启 DCS'}
         # A new Hook session starts sequence numbering again; choose the most recent write.
         _, _, at, session, state, rows, results, players, schema = max(candidates, key=lambda v: (v[2], v[1]))
+        if include_history and schema == 'DCSCHAT3':
+            rows = list(self.history.read(self.logs / 'DCSMapChatHistory', 'DCSCHATHISTORY1\t' + session, parse_message))
         ready = -2 <= time.time() - at <= 10 and state == 'ONLINE' and self.running() is not False
         return {'sendInterval': self.send_interval, 'ready': ready, 'messages': rows, 'results': results, 'session': session, 'players': players if ready else [],
-                'channels': schema == 'DCSCHAT2',
+                'channels': schema in ('DCSCHAT2', 'DCSCHAT3'),
                 'reason': '' if ready else '服务器或聊天 Hook 未就绪，暂不能发送'}
 
     def send(self, message, peer, channel='public', target=None, recipient_key=''):
@@ -71,7 +81,7 @@ class ChatBridge:
         if channel not in ('public', 'coalition', 'private'):
             raise ChatError(400, '请选择公开、阵营或私聊')
         with self.lock:
-            state = self.snapshot()
+            state = self.snapshot(include_history=False)
             if not state['ready']:
                 raise ChatError(503, state['reason'])
             if channel != 'public' and not state['channels']:

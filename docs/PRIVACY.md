@@ -28,20 +28,20 @@ The HTTP viewer has no authentication. Reachable clients can read both coalition
 
 ## 服务器聊天
 
-顶部「聊天」展开地图左侧垂直居中的聊天面板，显示最近 200 条，含时间、玩家名、频道及可用的接收方信息；支持自动滚动和未读提示。公开、阵营和私聊均可被所有网页查看者看到，按「公开」「阵营 · 红方/蓝方」「私聊 · 收件人」标注；无法识别的频道或阵营明确显示未知。记录从新版 Hook 加载后开始，重启 DCS 清空本轮记录，不追溯旧聊天。
+顶部「聊天」展开地图左侧垂直居中的聊天面板，显示本次 DCS 运行以来的全部聊天，含时间、玩家名、频道及可用的接收方信息；支持自动滚动和未读提示。公开、阵营和私聊均可被所有网页查看者看到，按「公开」「阵营 · 红方/蓝方」「私聊 · 收件人」标注；无法识别的频道或阵营明确显示未知。记录从新版 Hook 加载后开始，重启 DCS 清空本轮记录，不追溯旧聊天。
 
 任何能访问地图的访客均可选择发送公开、阵营或私聊消息，无需登录。游戏中按接收者的 DCS 客户端语言标注：中文为 `[网页消息]`，其他语言或无法识别时为 `[Web Message]`；正文保持原文，与网页语言无关。公开发送给所有人；阵营选择红方或蓝方，仅投递给该阵营当前在线玩家；私聊选择在线收件人。单条 1～200 字，不允许换行和控制字符；同一来源 IP 的发送间隔跟随所选实例 Hook 的 SAMPLE_INTERVAL（默认 1 秒，范围 1～300 秒；修改后重启网页地图），服务全局每秒最多接受一条，待发队列最多 20 条。提交后等待 Hook 确认；「已交给 DCS 发送」表示 DCS 发消息接口已接受，不是每个玩家的送达回执。15 秒未处理的消息过期，不自动重发。服务器、Hook 未就绪时禁止发送，旧 Hook 须更新并重启 DCS。
 
-聊天快照和短期待发文本位于所选实例 Logs 的 DCSMapChat.* 与 DCSMapChatSend.*，不得随源码或运行包公开上传。发送正文只作为文本解析，不执行为 Lua；同源校验与独立聊天令牌阻止其他网页跨站发送，任何地图访客仍可正常发送。关闭服务接口权限不变。
+聊天历史存于所选实例 Logs 的 DCSMapChatHistory，聊天状态与待发文本分别存于 DCSMapChat.* 和 DCSMapChatSend.*。当前任务事件存于 DCSMapCombatHistory。升级须同时更新网页地图和实际实例 Hook，并重启 DCS。请将这些运行数据留在本机。发送正文只作为文本解析，不执行为 Lua；同源校验与独立聊天令牌阻止其他网页跨站发送，任何地图访客仍可正常发送。关闭服务接口权限不变。
 
 
 ## Server chat
 
-The 聊天 (Chat) toolbar button opens the chat panel vertically centered on the left side of the map with the latest 200 messages, local times, names, channel badges and available recipient details. Public, coalition and private messages are visible to every map viewer, marked as public, coalition with sender side, or private with recipient. Unavailable channel/side information is explicitly unknown. Recording starts when the updated Hook loads; DCS restarts clear the current session, without importing old chat.
+The 聊天 (Chat) toolbar button opens the chat panel vertically centered on the left side of the map with all chat from the current DCS session, local times, names, channel badges and available recipient details. Public, coalition and private messages are visible to every map viewer, marked as public, coalition with sender side, or private with recipient. Unavailable channel/side information is explicitly unknown. Recording starts when the updated Hook loads; DCS restarts clear the current session, without importing old chat.
 
 Every visitor may send public, coalition or private messages without signing in. In DCS, the prefix follows each recipient’s DCS client language: `[网页消息]` for Chinese, `[Web Message]` for other or unknown languages. The body is unchanged and the browser language has no effect. Public messages go to everyone; coalition messages are individually delivered only to currently connected red or blue players; private messages go to the selected online recipient. Each message is 1–200 characters, without line breaks/control characters. Limits: one message per source IP per SAMPLE_INTERVAL from the selected profile’s Hook (default 1 second, range 1–300; restart the map after changing it), one globally per second, and 20 pending requests. The UI waits for Hook confirmation. Accepted by DCS means the send API accepted the message, not a delivery receipt from every player. Unprocessed requests expire after 15 seconds and are not automatically resent. Sending is disabled while the server/Hook is unavailable. Update the installed Hook and restart DCS to enable chat.
 
-Chat snapshots and temporary outbox files are stored as DCSMapChat.* and DCSMapChatSend.* in the selected profile's Logs. Never publish them. Messages are parsed strictly as text, never evaluated as Lua. Same-origin checks and a separate chat token prevent cross-site submissions while allowing every viewer to send. Shutdown permissions are unchanged.
+The selected profile stores chat history in Logs/DCSMapChatHistory, chat state in DCSMapChat.* and pending messages in DCSMapChatSend.*. Current-mission events are in DCSMapCombatHistory. Update the web app and the active profile Hook, then restart DCS. Keep these runtime files local. Messages are parsed strictly as text, never evaluated as Lua. Same-origin checks and a separate chat token prevent cross-site submissions while allowing every viewer to send. Shutdown permissions are unchanged.
 
 
 聊天发送更新：Windows 待发文件固定使用 LF，新 Hook 同时兼容 LF/CRLF，格式错误不再误报过期。公开消息可兼容旧聊天 Hook；阵营和私聊需重启 DCS 加载 chat-v2。私聊使用当前连接标识，收件人离线、重连或 ID 被复用时拒绝旧请求；阵营无人在线时明确提示，不会转为公开广播。阵营消息逐个投递给当前在线成员，不包含稍后加入的玩家。
@@ -124,7 +124,7 @@ Standalone replay: double-click the saved .html in a browser even when the origi
 
 聊天开始时保存已收到的历史，之后追加并去重，包含公开、阵营、私聊和进入服务器记录的网页消息，不受显示筛选影响。保存时间、发送人、正文、频道和接收方，排除发送令牌、待发队列及 API 凭据。Worker 接管原 /api/chat 轮询（聊天面板打开 1 秒、关闭 3 秒），避免与页面重复，故障时回退。聊天最多 8 MiB 或 20000 条，达到上限提示。已清除的历史、断线或冻结期间未收到的消息无法补回。
 
-回放聊天为只读，按相对采集时间随进度显示最近 200 条，支持筛选、中英切换和前后拖动；输入、发送禁用，不请求聊天 API。新格式 v2 保持 v1 导入兼容，旧文件没有聊天或瓦片时仍可回放。全部采集、编码、压缩、图片封装、保存、回放在浏览器本地执行；服务器不接收录制上传、不保存回放。文件可能含私聊、玩家信息，不随 GitHub、公开 ZIP 或发布截图分享。
+回放聊天为只读，按相对采集时间随进度显示截至该时刻的全部已保存聊天，支持筛选、中英切换和前后拖动；输入、发送禁用，不请求聊天 API。新格式 v2 保持 v1 导入兼容，旧文件没有聊天或瓦片时仍可回放。全部采集、编码、压缩、图片封装、保存、回放在浏览器本地执行；服务器不接收录制上传、不保存回放。文件可能含私聊、玩家信息，不随 GitHub、公开 ZIP 或发布截图分享。
 
 Recording with tiles and chat: DCS original is available in the basemap selector, loading only visible DCS Olympus tiles and retaining previous preferences. Sources cover Caucasus, Marianas (including WWII), Nevada, Persian Gulf, Syria, Normandy and Cold War Germany. Unsupported theatres use Offline coast. Eagle Dynamics / DCS Olympus attribution is retained.
 
@@ -132,7 +132,7 @@ Start captures the current view and subsequently visited PNG tiles once, without
 
 Chat includes received history at Start and appends Public/Coalition/Private/server-confirmed web messages once, independently of display filters. It stores timestamps, sender, text, channel and recipient, excluding send tokens, pending outboxes and API credentials. The local Worker takes over existing /api/chat polling (1 second with chat open, 3 seconds closed), without duplicate page polling and with failure fallback. Limits are 8 MiB or 20000 messages with feedback. Cleared history and messages not received during connection loss/freezing cannot be recovered.
 
-Replay chat is read-only, showing the latest 200 messages received by the timeline position, with filters, language switching and backward/forward seeking. Inputs/sending are disabled and replay makes no chat API requests. Format v2 retains v1 import compatibility; older files without tiles/chat still work. Capture, encoding, compression, image embedding, saving and playback remain browser-local. No server recording uploads/storage. Recordings may include private chat and player details; keep them outside public GitHub, ZIPs and screenshots.
+Replay chat is read-only, showing all saved messages up to the current timeline position, with filters, language switching and backward/forward seeking. Inputs/sending are disabled and replay makes no chat API requests. Format v2 retains v1 import compatibility; older files without tiles/chat still work. Capture, encoding, compression, image embedding, saving and playback remain browser-local. No server recording uploads/storage. Recordings may include private chat and player details; keep them outside public GitHub, ZIPs and screenshots.
 
 
 底图资源策略：网页服务的 CSP 仅允许本站接口和已登记的 OpenStreetMap、OpenTopoMap、DCS Olympus 图源；图片允许 data:/blob:，Worker 允许本站和 blob:，以支持本地录制与回放。保持 object-src 和 frame-ancestors 为 none，不放开任意外域或内联脚本。若反向代理额外设置 CSP，也须允许这些实际使用的资源。修改后重启网页地图服务并按 Ctrl+F5 刷新，旧页面的策略不会自动更新。

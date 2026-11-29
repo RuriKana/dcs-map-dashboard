@@ -5,13 +5,13 @@ from datetime import datetime, timezone
 from math import isfinite
 from threading import Lock
 from urllib.parse import unquote
+from map_transport import HistoryLog
 import re
 
 
 EVENT_TYPES = {"hit", "kill", "death", "ejection", "crash"}
 TWO_ACTORS = {"hit", "kill"}
-EVENT_LIMIT = 200
-LOG_CHUNK_LIMIT = 8_000_000
+LEGACY_EVENT_WINDOW = 200
 LOG_RECORD = re.compile(rb"\bScripting \(Main\): event:type=(mission start|mission end|dead|score)(?:,|$)")
 LOG_FIELDS = re.compile(rb"(?:^|,)([A-Za-z_0-9]+)=([^,\r\n]*)")
 
@@ -20,13 +20,13 @@ def positive_int(value, limit=16):
     return int(value) if 0 < len(value) <= limit and value.isascii() and value.isdecimal() and int(value) else None
 
 
-def parse_combat_record(cols, epoch):
+def parse_combat_record(cols, epoch=None):
     # The old format contains no DCS object identifiers or model time.
-    if len(cols) not in (10, 13):
+    if len(cols) not in (10, 13) or cols[0] != "COMBAT":
         return None
     _, ident, stamp, kind, a_side, a_name, a_type, b_side, b_name, b_type, *meta = cols
     sequence, timestamp = positive_int(ident), positive_int(stamp, 11)
-    if sequence is None or timestamp is None or timestamp > epoch + 10 or kind not in EVENT_TYPES:
+    if sequence is None or timestamp is None or (epoch is not None and timestamp > epoch + 10) or kind not in EVENT_TYPES:
         return None
     if a_side not in ("0", "1", "2") or not a_type:
         return None
@@ -113,8 +113,6 @@ class GroundKillLog:
         if not isfinite(model_seconds):
             return
         self.kills[link] = (int(stamp.timestamp() + .5), model_seconds, actor, victim)
-        if len(self.kills) > 512:
-            self.kills.popitem(last=False)
 
     def read(self, path):
         with self.lock:
@@ -122,20 +120,15 @@ class GroundKillLog:
                 with path.open("rb") as file:
                     stat = path.stat()
                     session = (stat.st_ino, file.readline(256))
-                    if (path != self.path or session != self.session or stat.st_size < self.offset
-                            or stat.st_size - self.offset > LOG_CHUNK_LIMIT):
+                    if path != self.path or session != self.session or stat.st_size < self.offset:
                         self.reset_mission()
                         self.path, self.session = path, session
-                        self.offset = max(0, stat.st_size - LOG_CHUNK_LIMIT)
-                        if self.offset:
-                            file.seek(self.offset)
-                            file.readline()
-                            self.offset = file.tell()
+                        self.offset = 0
                     file.seek(self.offset)
-                    chunk = file.read(LOG_CHUNK_LIMIT)
-                    complete = chunk.rfind(b"\n") + 1
-                    self.offset += complete
-                    for line in chunk[:complete].splitlines():
+                    for line in file:
+                        if not line.endswith(b"\n"):
+                            break
+                        self.offset += len(line)
                         self.record(line)
             except OSError:
                 self.reset_mission()
@@ -144,9 +137,10 @@ class GroundKillLog:
 
 
 _ground_kill_log = GroundKillLog()
+_combat_history = HistoryLog()
 
 
-def merge_mission_events(native, log_kills, snapshot_epoch, units=(), mission_unit_names=None):
+def merge_mission_events(native, log_kills, snapshot_epoch, units=(), mission_unit_names=None, started=None):
     if native is None:
         return None
     by_id = {}
@@ -168,19 +162,29 @@ def merge_mission_events(native, log_kills, snapshot_epoch, units=(), mission_un
         return {"name": name[:512], "type": record["type"], "side": record["side"]}
 
     kills = [event for event in native if event["kind"] == "kill"]
+    def signature(attacker, victim):
+        return attacker["side"], attacker["type"], victim["side"], victim["type"]
+
+    kill_index = {}
+    for event in kills:
+        key = signature(event["attacker"], event["target"])
+        clock = "model" if "_modelTime" in event else "wall"
+        moment = event.get("_modelTime", event["timestamp"])
+        kill_index.setdefault((key, clock, int(moment)), []).append(event)
     # For old snapshots, protect the oldest retained row from being replayed
     # as a log fallback once the native ring has already wrapped.
-    lower_bound = native[0]["timestamp"] if len(native) >= EVENT_LIMIT else 0
+    lower_bound = started if started is not None else native[0]["timestamp"] if len(native) >= LEGACY_EVENT_WINDOW else 0
     recovered = []
     for link, (stamp, model_seconds, attacker, victim) in log_kills:
         if not lower_bound <= stamp <= snapshot_epoch:
             continue
         matched = False
-        for event in kills:
-            if event["attacker"]["side"] != attacker["side"] or event["attacker"]["type"] != attacker["type"]:
-                continue
-            if event["target"]["side"] != victim["side"] or event["target"]["type"] != victim["type"]:
-                continue
+        key = signature(attacker, victim)
+        candidates = (
+            event for clock, moment in (("model", int(model_seconds)), ("wall", stamp))
+            for offset in (-1, 0, 1) for event in kill_index.get((key, clock, moment + offset), ())
+        )
+        for event in candidates:
             actor_id, victim_id = event.get("_actorId"), event.get("_targetId")
             # DCS mission callbacks can pass mission unit IDs even when
             # dcs.log reports the separate runtime IDs for the same units.
@@ -222,12 +226,18 @@ def merge_mission_events(native, log_kills, snapshot_epoch, units=(), mission_un
     rows = [event for event in native if not already_counted(event)] + recovered
     if recovered:
         rows.sort(key=lambda event: (event["timestamp"], event.get("_modelTime", -1)))
-    return [{k: v for k, v in event.items() if not k.startswith("_")} for event in rows[-EVENT_LIMIT:]]
+    return [{k: v for k, v in event.items() if not k.startswith("_")} for event in rows]
 
 
 def combat_events(profile, snapshot, mission_unit_names=None):
     native = snapshot.get("combatEvents")
     if native is None:
         return None
+    started = None
+    if history := snapshot.get("combatHistory"):
+        session, started = history
+        native = _combat_history.read(profile / "Logs" / "DCSMapCombatHistory", "DCSCOMBAT1\t" + session,
+                                      parse_combat_record)
     recovered = _ground_kill_log.read(profile / "Logs" / "dcs.log")
-    return merge_mission_events(native, recovered, snapshot["at"], snapshot["players"] + snapshot["units"], mission_unit_names)
+    return merge_mission_events(native, recovered, snapshot["at"], snapshot["players"] + snapshot["units"],
+                                mission_unit_names, started)

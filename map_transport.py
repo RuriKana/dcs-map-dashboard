@@ -1,6 +1,7 @@
 """Bounded HTTP response caches and lossless transfer compression."""
 from functools import lru_cache
 from hashlib import sha256
+from os import fstat
 from pathlib import Path
 from urllib.parse import parse_qs
 import gzip
@@ -65,6 +66,55 @@ def etag_matches(header, etag):
     return any(value.strip().removeprefix('W/') in ('*', etag) for value in header.split(','))
 
 
+class HistoryLog:
+    """Read only appended, complete rows for the selected telemetry session."""
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.key = None
+        self.offset = 0
+        self.rows = {}
+        self.snapshot = ()
+
+    def read(self, path, header, decode):
+        expected = header.encode("ascii") + b"\n"
+        with self.lock:
+            try:
+                with path.open("rb") as stream:
+                    if stream.readline(len(expected) + 1) != expected:
+                        return ()
+                    stat = fstat(stream.fileno())
+                    key = (path, stat.st_dev, stat.st_ino, expected)
+                    if key != self.key or stat.st_size < self.offset:
+                        self.key, self.offset = key, len(expected)
+                        self.rows, self.snapshot = {}, ()
+                    if stat.st_size == self.offset:
+                        return self.snapshot
+                    stream.seek(self.offset)
+                    offset = self.offset
+                    updates = {}
+                    for line in stream:
+                        if not line.endswith(b"\n"):
+                            break
+                        offset += len(line)
+                        try:
+                            row = decode(line[:-1].decode("utf-8", "replace").split("\t"))
+                        except ValueError:
+                            continue
+                        if row and self.rows.get(row["id"]) != row:
+                            updates[row["id"]] = row
+                    stream.seek(0)
+                    if stream.readline(len(expected) + 1) != expected:
+                        return ()
+                    self.offset = offset
+                    if updates:
+                        self.rows.update(updates)
+                        self.snapshot = tuple(self.rows.values())
+                    return self.snapshot
+            except OSError:
+                return self.snapshot if self.key and self.key[0] == path and self.key[3] == expected else ()
+
+
 class MapResponseCache:
     """Coalesce simultaneous viewers; refresh on telemetry writes or after 200 ms."""
     def __init__(self):
@@ -75,7 +125,7 @@ class MapResponseCache:
 
     def get(self, profile, loader):
         names = ['DCSMapSnapshotV2.1', 'DCSMapSnapshotV2.2', 'DCSMapSnapshot.1', 'DCSMapSnapshot.2',
-                 'DCSMapRoster.1', 'DCSMapRoster.2', 'dcs.log']
+                 'DCSMapRoster.1', 'DCSMapRoster.2', 'DCSMapCombatHistory', 'dcs.log']
         signatures = []
         for name in names:
             try:

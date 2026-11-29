@@ -24,7 +24,7 @@ PROJECT = Path(__file__).resolve().parent
 # The official embeddable Python isolates sys.path from the script directory.
 sys.path.insert(0, str(PROJECT))
 from chat import ChatBridge, ChatError
-from combat import EVENT_LIMIT, combat_events, parse_combat_record
+from combat import combat_events, parse_combat_record
 from map_transport import Resource, MapResponseCache, accepts, file_resource, html_resource, immutable_query, etag_matches
 PROFILE = Path.home() / "Saved Games" / "DCS.dcs_serverrelease"
 WEB = PROJECT / "web"
@@ -39,8 +39,6 @@ CLOSE = re.compile(r'^\s*\},?(?:\s*--.*)?$')
 LOADED = re.compile(r'ASYNCNET .*?Loading mission:\s*"([^"]+\.miz)"', re.I)
 SERVER_NAME = re.compile(r'^\s*\["name"\]\s*=\s*("(?:[^"\\]|\\.)*")', re.M)
 MAP_ICON = re.compile(r"/icons/([A-Za-z0-9_-]+\.png)")
-_PROCESS_PROBE_LOCK = threading.Lock()
-_PROCESS_PROBE_CACHE = (0.0, None, None)
 _LOG_PAUSE_LOCK = threading.Lock()
 _LOG_PAUSE_CACHE = {}
 _LOG_STATE_LINE = re.compile(rb"^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d+\s+\w+\s+ASYNCNET\s+\([^)]*\):\s*(.*)$")
@@ -401,11 +399,15 @@ def read_snapshot(path):
     combat_ready = False
     for line in lines[1:-1]:
         cols = line.split("\t")
-        if cols == ["COMBAT_READY"]:
-            combat_ready = True
+        if cols[0] == "COMBAT_READY":
+            if len(cols) == 1:
+                combat_ready = True
+            elif len(cols) == 3 and re.fullmatch(r"[A-Za-z0-9_-]{1,120}", cols[1]) and cols[2].isascii() and cols[2].isdigit():
+                output["combatHistory"] = cols[1], int(cols[2])
+                combat_ready = True
             continue
         if cols[0] == "COMBAT":
-            if len(combat_rows) < EVENT_LIMIT and (event := parse_combat_record(cols, epoch)):
+            if event := parse_combat_record(cols, epoch):
                 combat_rows.append(event)
             continue
         if cols == ["STOPPED"]:
@@ -545,40 +547,68 @@ def process_profile(process):
     return (Path.home() / "Saved Games" / name).resolve()
 
 
-def dcs_process_running(profile):
-    """Cached, read-only check for this instance; None means detection is unavailable."""
-    global _PROCESS_PROBE_CACHE
-    if os.name != "nt":
-        return None
+def probe_dcs_process(profile):
+    """Read the Windows process list and match the selected Saved Games profile."""
     key = os.path.normcase(str(profile.resolve()))
-    with _PROCESS_PROBE_LOCK:
-        at, cached_key, result = _PROCESS_PROBE_CACHE
-        if cached_key == key and time.monotonic() - at < 5:
-            return result
-        result = None
-        command = (
-            "[Console]::OutputEncoding=[System.Text.UTF8Encoding]::new($false); "
-            "@(Get-CimInstance Win32_Process -Filter \"Name = 'DCS_server.exe' OR Name = 'DCS.exe'\" "
-            "-ErrorAction Stop | Select-Object ExecutablePath,CommandLine) | ConvertTo-Json -Compress"
+    command = (
+        "[Console]::OutputEncoding=[System.Text.UTF8Encoding]::new($false); "
+        "@(Get-CimInstance Win32_Process -Filter \"Name = 'DCS_server.exe' OR Name = 'DCS.exe'\" "
+        "-ErrorAction Stop | Select-Object ExecutablePath,CommandLine) | ConvertTo-Json -Compress"
+    )
+    try:
+        response = subprocess.run(
+            ["powershell.exe", "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", command],
+            capture_output=True, text=True, encoding="utf-8-sig", timeout=4,
+            creationflags=subprocess.CREATE_NO_WINDOW, check=True,
         )
-        try:
-            response = subprocess.run(
-                ["powershell.exe", "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", command],
-                capture_output=True, text=True, encoding="utf-8-sig", timeout=4,
-                creationflags=subprocess.CREATE_NO_WINDOW, check=True,
-            )
-            processes = json.loads(response.stdout) if response.stdout.strip() else []
-            if isinstance(processes, dict):
-                processes = [processes]
+        processes = json.loads(response.stdout) if response.stdout.strip() else []
+        if isinstance(processes, dict):
+            processes = [processes]
+        if isinstance(processes, list) and all(isinstance(process, dict) for process in processes):
             profiles = [process_profile(process) for process in processes]
-            if any(item is not None and os.path.normcase(str(item)) == key for item in profiles):
-                result = True
-            elif all(item is not None for item in profiles):
-                result = False
-        except (OSError, ValueError, TypeError, subprocess.SubprocessError):
-            pass
-        _PROCESS_PROBE_CACHE = (time.monotonic(), key, result)
-        return result
+            if any(
+                item is not None and os.path.normcase(str(item)) == key for item in profiles
+            ):
+                return True
+            if all(item is not None for item in profiles):
+                return False
+    except (OSError, ValueError, TypeError, subprocess.SubprocessError):
+        pass
+    return None
+
+
+class DCSProcessStatus:
+    """Refresh the process status independently of map and chat requests."""
+
+    refresh_interval = 5
+    max_age = 15
+
+    def __init__(self, profile):
+        self.profile = profile
+        self._cached = (0.0, None)
+        self._stop = threading.Event()
+        self._thread = None
+        if os.name == "nt":
+            self._thread = threading.Thread(
+                target=self._refresh, name="DCS process status", daemon=True,
+            )
+            self._thread.start()
+
+    def running(self):
+        confirmed_at, running = self._cached
+        return running if time.monotonic() - confirmed_at < self.max_age else None
+
+    def _refresh(self):
+        while not self._stop.is_set():
+            running = probe_dcs_process(self.profile)
+            if running is not None:
+                self._cached = (time.monotonic(), running)
+            self._stop.wait(self.refresh_interval)
+
+    def close(self):
+        self._stop.set()
+        if self._thread is not None:
+            self._thread.join()
 
 
 def log_pause_state(profile):
@@ -653,7 +683,7 @@ def audit_native_icons(layers, planned=()):
     return {"checked":len(units),"types":len(all_types),"unresolved":sorted(unresolved),"sources":sources}
 
 
-def dashboard():
+def dashboard(process_running=None):
     samples = []
     for prefix in ("DCSMapSnapshotV2.", "DCSMapSnapshot."):
         for slot in ("1", "2"):
@@ -664,7 +694,6 @@ def dashboard():
             except (OSError, ValueError):
                 pass
     snap = max(samples, key=lambda item: (item[0], item[1]))[2] if samples else None
-    process_running = dcs_process_running(PROFILE)
     fresh = bool(snap and time.time() - snap["at"] <= telemetry_max_age())
     pause_state = snap.get("paused", False) if snap and snap.get("pauseKnown") else log_pause_state(PROFILE)
     # A known running, paused instance can retain its frozen snapshot indefinitely.
@@ -727,6 +756,14 @@ def dashboard():
 
 class MapHTTPServer(ThreadingHTTPServer):
     request_queue_size = 128
+    process_status = None
+
+    def server_close(self):
+        try:
+            super().server_close()
+        finally:
+            if self.process_status is not None:
+                self.process_status.close()
 
 
 class DualStackHTTPServer(MapHTTPServer):
@@ -743,7 +780,8 @@ def create_server(port):
     else:
         print("当前系统不支持 IPv6 双栈，地图仅监听 IPv4。", flush=True)
         server = MapHTTPServer(("0.0.0.0", port), Handler)
-    server.chat_bridge = ChatBridge(PROFILE, lambda: dcs_process_running(PROFILE), REFRESH_INTERVALS["SAMPLE_INTERVAL"])
+    server.process_status = DCSProcessStatus(PROFILE)
+    server.chat_bridge = ChatBridge(PROFILE, server.process_status.running, REFRESH_INTERVALS["SAMPLE_INTERVAL"])
     server.chat_token = secrets.token_urlsafe(32)
     server.map_response = MapResponseCache()
     return server
@@ -843,7 +881,9 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         if self.path == "/api/chat":
-            self.respond_json(200, {**self.server.chat_bridge.snapshot(), "token": self.server.chat_token})
+            state = {**self.server.chat_bridge.snapshot(), "token": self.server.chat_token}
+            raw = json.dumps(state, ensure_ascii=False, separators=(',', ':')).encode("utf-8")
+            self.send_resource(200, Resource(raw), "application/json; charset=utf-8")
             return
         if self.path == "/api/control":
             if not self.local_control_allowed():
@@ -853,7 +893,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_resource(200, Resource(raw, compress=False), "application/json; charset=utf-8")
             return
         if self.path == "/api/map":
-            resource = self.server.map_response.get(PROFILE, dashboard)
+            resource = self.server.map_response.get(PROFILE, lambda: dashboard(self.server.process_status.running()))
             self.send_resource(200, resource, "application/json; charset=utf-8")
             return
         url = urlsplit(self.path)
